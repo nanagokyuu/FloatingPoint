@@ -1,0 +1,103 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Text.RegularExpressions;
+
+sealed partial class Endpoint {
+    internal static readonly Dictionary<string,string> Defaults=new Dictionary<string,string>{
+        {"Ollama","http://127.0.0.1:11434/api"},
+        {"LM Studio","http://127.0.0.1:1234/v1"},
+        {"OpenAI","https://api.openai.com/v1"},
+        {"Anthropic","https://api.anthropic.com/v1"},
+        {"Gemini","https://generativelanguage.googleapis.com/v1beta"},
+        {"DeepSeek","https://api.deepseek.com/v1"},
+        {"OpenRouter","https://openrouter.ai/api/v1"},
+        {"阿里云百炼","https://dashscope.aliyuncs.com/compatible-mode/v1"},
+        {"硅基流动","https://api.siliconflow.cn/v1"},
+        {"Groq","https://api.groq.com/openai/v1"},
+        {"Mistral","https://api.mistral.ai/v1"},
+        {"自定义 · OpenAI 兼容",""}
+    };
+    internal Uri BaseAddress(){
+        Uri uri;
+        if(!Defaults.ContainsKey(Protocol)||!Uri.TryCreate(Url,UriKind.Absolute,out uri)||
+           uri.UserInfo!=""||uri.Query!=""||uri.Fragment!=""||
+           (uri.Scheme!="https"&&!(uri.Scheme=="http"&&uri.IsLoopback)))
+            throw new ApplicationException("请填写 HTTPS 地址，本机可用 HTTP。");
+        string path=uri.AbsolutePath.TrimEnd('/');
+        if(Protocol=="Gemini")path=Regex.Replace(path,@"/models/[^/]+:(streamGenerateContent|generateContent)$","");
+        string end=Protocol=="Ollama"?"/chat":Protocol=="Anthropic"?"/messages":"/chat/completions";
+        foreach(string part in new[]{end,Protocol=="Ollama"?"/tags":"/models"}){
+            if(path.EndsWith(part,StringComparison.Ordinal)) {path=path.Substring(0,path.Length-part.Length);break;}
+        }
+        if(path=="")path=Protocol=="Ollama"?"/api":Protocol=="Gemini"?"/v1beta":"/v1";
+        if((path=="/openai"&&uri.Host=="api.groq.com")||(path=="/api"&&uri.Host=="openrouter.ai")||
+           (path=="/anthropic"&&Protocol=="Anthropic")||path=="/compatible-mode")path+="/v1";
+        return new Uri(uri.GetLeftPart(UriPartial.Authority)+path);
+    }
+    public Uri Address(){
+        if(String.IsNullOrWhiteSpace(Model))throw new ApplicationException("请选择或填写模型 ID。");
+        string path=BaseAddress().AbsoluteUri;
+        if(Protocol=="Gemini"){
+            if(!Regex.IsMatch(Model,@"^[\w.-]+$"))throw new ApplicationException("请填写 Gemini 模型 ID。");
+            return new Uri(path+"/models/"+Model+":streamGenerateContent?alt=sse");
+        }
+        return new Uri(path+(Protocol=="Ollama"?"/chat":Protocol=="Anthropic"?"/messages":"/chat/completions"));
+    }
+    void Authenticate(HttpRequestMessage request){
+        bool ant=Protocol=="Anthropic",gem=Protocol=="Gemini";
+        if(ant)request.Headers.Add("anthropic-version","2023-06-01");
+        if(!String.IsNullOrEmpty(Key))
+            request.Headers.Add(ant?"x-api-key":gem?"x-goog-api-key":"Authorization",(ant||gem?"":"Bearer ")+Key);
+    }
+    internal static Task<string[]> DetectOllama(string address,CancellationToken token){
+        var e=new Endpoint{Protocol="Ollama",Url=address};
+        if(!e.BaseAddress().IsLoopback)throw new ApplicationException("自动检测仅支持本机");
+        return e.ListModels(token);
+    }
+    internal async Task<string[]> ListModels(CancellationToken token){
+        var root=BaseAddress();
+        bool gem=Protocol=="Gemini",ant=Protocol=="Anthropic",oll=Protocol=="Ollama";
+        var ids=new List<string>();
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        string path=root.AbsoluteUri+(oll?"/tags":"/models");
+        string page="";
+        var json=new JavaScriptSerializer{MaxJsonLength=16777216};
+        for(int i=0;i<20;i++){
+            string suffix=gem?"?pageSize=500"+(page==""?"":"&pageToken="+Uri.EscapeDataString(page)):
+                ant?"?limit=100"+(page==""?"":"&after_id="+Uri.EscapeDataString(page)):"";
+            using(var req=new HttpRequestMessage(HttpMethod.Get,path+suffix)){
+                Authenticate(req);
+                using(var res=await (root.IsLoopback?local:client).SendAsync(req,token)){
+                    int code=(int)res.StatusCode;
+                    if(!res.IsSuccessStatusCode)throw new ApplicationException(code==401||code==403?"请核对 API Key":
+                        code==404||code==405?"接口未提供列表，请手填":"获取失败 · HTTP "+code);
+                    var payload=json.DeserializeObject(await res.Content.ReadAsStringAsync());
+                    var models=(Get(payload,"data")??Get(payload,"models")??payload) as object[];
+                    if(models==null)throw new ApplicationException("无法读取列表，请手填");
+                    foreach(var item in models){
+                        if(gem){
+                            var methods=Get(item,"supportedGenerationMethods") as object[];
+                            if(methods!=null&&Array.IndexOf(methods,"generateContent")<0)continue;
+                        }
+                        string id=item as string;
+                        if(id==null)foreach(var field in oll?new[]{"name","model"}:new[]{"id","slug","name","model"}){
+                            id=Get(item,field) as string;if(!String.IsNullOrWhiteSpace(id))break;
+                        }
+                        if(String.IsNullOrWhiteSpace(id))continue;
+                        if(gem&&id.StartsWith("models/"))id=id.Substring(7);
+                        if(id.Length>0&&seen.Add(id))ids.Add(id);
+                    }
+                    string next=gem?Get(payload,"nextPageToken") as string:
+                        ant&&Object.Equals(Get(payload,"has_more"),true)?Get(payload,"last_id") as string:null;
+                    if(String.IsNullOrEmpty(next)||next==page)break;
+                    page=next;
+                }
+            }
+        }
+        return ids.ToArray();
+    }
+}

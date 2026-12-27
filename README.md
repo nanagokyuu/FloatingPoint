@@ -16,9 +16,14 @@ Windows x64 桌面悬浮助手。双击浮点聊天，右键打开工具。支�
 | DeepSeek，选 OpenAI | https://api.deepseek.com/v1 | 使用服务商模型名 |
 | Anthropic Messages | https://api.anthropic.com/v1 | 使用 Claude 模型 ID |
 | Gemini 原生 | https://generativelanguage.googleapis.com/v1beta | 不含 models/ 前缀 |
+| LM Studio | http://127.0.0.1:1234/v1 | 开启本地服务后选择模型 |
 | Ollama | http://127.0.0.1:11434/api | 填本机已下载的完整名称 |
 
-首次打开会默认选择 Ollama 并自动查询本机 /api/tags。已保存的连接保持原样。下拉选择已安装模型，点「检测」可刷新，服务未启动时也可手填。远程连接仅接受 HTTPS。使用支持流式输出的模型。兼容服务请填到版本路径，图片与思考档位取决于模型，思考初始为关，Ollama 发送 think=false，DeepSeek 官方接口发送禁用思考参数。部分云端模型没有关闭开关，仍按服务商行为运行。K 值用于选择历史消息，Ollama 同时设置 num_ctx。部分服务不返回用量。
+首次并行查询本机 Ollama 和 LM Studio 的默认地址。两者同时可用时优先 Ollama，已保存的连接保持原样。自定义端口请改 API URL 后点「获取模型」。
+
+云端可选 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、阿里云百炼、硅基流动、Groq、Mistral 或自定义 OpenAI 兼容地址。密钥只在点击「获取模型」或「测试并保存」后用于对应服务。服务不支持列出模型时可手填 ID。列表出现模型不代表当前账户能调用，请以测试结果为准。
+
+远程连接仅接受 HTTPS。使用支持流式输出的模型。兼容服务请填到版本路径，图片与思考档位取决于模型，思考初始为关，Ollama 发送 think=false，DeepSeek 官方接口发送禁用思考参数。部分云端模型没有关闭开关，仍按服务商行为运行。K 值用于选择历史消息，Ollama 同时设置 num_ctx。部分服务不返回用量。
 
 ## 快捷键
 

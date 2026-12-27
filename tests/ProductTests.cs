@@ -36,6 +36,63 @@ class ProductTests {
             Check(await client=="OK",protocol+" output");
         }finally{server.Stop();}
     }
+    static async Task Listing(string protocol,string suffix,string path,string header,string reply,int status=200){
+        var server=new TcpListener(IPAddress.Loopback,0);server.Start();
+        try{
+            var e=new Endpoint{Protocol=protocol,Url="http://"+server.LocalEndpoint+suffix,Key="dummy",Model="demo"};
+            var task=e.ListModels(new CancellationTokenSource(5000).Token);
+            using(var socket=await server.AcceptTcpClientAsync()){
+                var stream=socket.GetStream();var input=new StreamReader(stream);
+                string line,headers="";
+                while(!String.IsNullOrEmpty(line=await input.ReadLineAsync()))headers+=line+"\n";
+                Check(headers.StartsWith("GET "+path+" ")&&headers.ToLowerInvariant().Contains(header),protocol+" model list request");
+                var bytes=Encoding.UTF8.GetBytes("HTTP/1.1 "+status+" Response\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n"+reply);
+                await stream.WriteAsync(bytes,0,bytes.Length);
+            }
+            try{
+                var ids=await task;
+                Check(status==200&&String.Join(",",ids)=="demo",protocol+" normalized IDs");
+            }catch(ApplicationException ex){Check(status==401&&ex.Message.Contains("Key")||status==404&&ex.Message.Contains("手填"),"manual fallback "+status);}
+        }finally{server.Stop();}
+    }
+    static void TestDiscovery(){
+        string open="{\"data\":[{\"id\":\"demo\"},{\"id\":\"demo\"},null]}";
+        Listing("LM Studio","/v1/chat/completions","/v1/models","authorization: bearer dummy",open).GetAwaiter().GetResult();
+        Listing("Anthropic","/v1/messages","/v1/models?limit=100","x-api-key: dummy",open).GetAwaiter().GetResult();
+        Listing("Ollama","/api/chat","/api/tags","authorization: bearer dummy","{\"models\":[{\"name\":\"demo\"}]}").GetAwaiter().GetResult();
+        Listing("Gemini","/v1beta","/v1beta/models?pageSize=500","x-goog-api-key: dummy","{\"models\":[{\"name\":\"models/demo\"},{\"name\":\"models/embed\",\"supportedGenerationMethods\":[\"embedContent\"]}]}").GetAwaiter().GetResult();
+        Listing("OpenAI","/prefix/v4","/prefix/v4/models","authorization: bearer dummy","",401).GetAwaiter().GetResult();
+        Listing("OpenAI","/v1","/v1/models","authorization: bearer dummy","",404).GetAwaiter().GetResult();
+    }
+    static void LmFirstRun(){
+        string oldLm=Endpoint.Defaults["LM Studio"],oldOllama=Endpoint.Defaults["Ollama"];
+        var server=new TcpListener(IPAddress.Loopback,0);server.Start();
+        try{
+            Endpoint.Defaults["LM Studio"]="http://"+server.LocalEndpoint+"/v1";
+            Endpoint.Defaults["Ollama"]="http://127.0.0.1:0/api";
+            var worker=Task.Run(async delegate{
+                using(var socket=await server.AcceptTcpClientAsync()){
+                    var stream=socket.GetStream();var reader=new StreamReader(stream);
+                    while(!String.IsNullOrEmpty(await reader.ReadLineAsync())){}
+                    var bytes=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"data\":[{\"id\":\"lm-demo\"}]}");
+                    await stream.WriteAsync(bytes,0,bytes.Length);
+                }
+            });
+            bool success=false;int ticks=0;
+            using(var timer=new System.Windows.Forms.Timer{Interval=100}){
+                timer.Tick+=delegate{
+                    if(System.Windows.Forms.Application.OpenForms.Count==0)return;
+                    var f=System.Windows.Forms.Application.OpenForms[0];
+                    success=f.Controls["protocol"].Text=="LM Studio"&&f.Controls["model"].Text=="lm-demo";
+                    if(success||++ticks>55)f.Close();
+                };
+                timer.Start();Connection.Edit();
+            }
+            Check(success&&worker.IsCompleted,"first screen selects LM Studio when Ollama unavailable");
+        }finally{
+            server.Stop();Endpoint.Defaults["LM Studio"]=oldLm;Endpoint.Defaults["Ollama"]=oldOllama;
+        }
+    }
     static void SetupTest(){
         var server=new TcpListener(IPAddress.Loopback,0);
         server.Start();
@@ -82,6 +139,8 @@ class ProductTests {
     }
     [STAThread] static void Main(){
         System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
+        TestDiscovery();
+        LmFirstRun();
         SetupTest();
         if(Environment.GetEnvironmentVariable("FLOAT_TEST_OLLAMA")=="1"){
             var list=Endpoint.DetectOllama("http://127.0.0.1:11434/api",CancellationToken.None).GetAwaiter().GetResult();
@@ -110,6 +169,7 @@ class ProductTests {
                 }finally{VoiceText.Release();}
             }
         }
+        Test("LM Studio","/v1/chat/completions","authorization: bearer dummy","image_url","data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]").GetAwaiter().GetResult();
         Test("OpenAI","/v1/chat/completions","authorization: bearer dummy","image_url","data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]").GetAwaiter().GetResult();
         Test("Anthropic","/v1/messages","x-api-key: dummy","media_type","data: {\"delta\":{\"text\":\"OK\"}}").GetAwaiter().GetResult();
         Test("Gemini","/v1beta/models/demo:streamGenerateContent?alt=sse","x-goog-api-key: dummy","inline_data","data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"OK\"}]}}]}").GetAwaiter().GetResult();
