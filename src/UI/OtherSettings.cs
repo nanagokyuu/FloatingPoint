@@ -34,6 +34,17 @@ partial class WinHelper {
         toggle.Height=42;toggle.Padding=new Thickness(8,0,8,0);
         toggle.Child=Row(rail,Label("跳过开场动画",13));
         paint();page.Children.Add(toggle);page.Children.Add(warning);
+        var code=Button("本机代码验证",()=>{
+            if(pending!=null){warning.Text="请等待回复结束";return;}
+            var settings=Endpoint.Active;
+            settings.TestCode=!settings.TestCode;
+            try{Connection.Save(settings);}
+            catch{settings.TestCode=!settings.TestCode;warning.Text="设置保存失败";return;}
+            OtherPage();
+        });
+        code.ToolTip="允许在本机编译、运行模型生成的代码，有风险";
+        code.Child=Row(Label("本机代码验证",13),Label(Endpoint.Active.TestCode?"开":"关",12,Ink,true));
+        page.Children.Add(code);
         ShowMenuPage(page);
     }
 }

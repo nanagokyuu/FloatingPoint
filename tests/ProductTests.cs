@@ -58,7 +58,16 @@ class ProductTests {
                 if(System.Windows.Forms.Application.OpenForms.Count==0)return;
                 var f=System.Windows.Forms.Application.OpenForms[0];
                 if(++ticks>60){f.Close();return;}
-                if(ticks!=1)return;
+                var protocol=(System.Windows.Forms.ComboBox)f.Controls["protocol"];
+                var models=(System.Windows.Forms.ComboBox)f.Controls["model"];
+                if(protocol.Text=="OpenAI")return;
+                if(Environment.GetEnvironmentVariable("FLOAT_TEST_OLLAMA")=="1"&&models.Items.Count==0)return;
+                Check(protocol.Text=="Ollama"&&f.Controls["scan"].Visible,"first screen shows Ollama detection");
+                if(Environment.GetEnvironmentVariable("FLOAT_TEST_OLLAMA")=="1")
+                    Check(models.Items.Count>0&&models.Text.Length>0,"first screen auto-selected "+models.Text+" of "+models.Items.Count);
+                protocol.SelectedItem="OpenAI";
+                foreach(System.Windows.Forms.Control c in f.Controls)
+                    if(c is System.Windows.Forms.CheckBox)Check(c.Text.Contains("转写"),"only optional speech checkbox");
                 var fields=new List<System.Windows.Forms.TextBox>();
                 foreach(System.Windows.Forms.Control c in f.Controls)if(c is System.Windows.Forms.TextBox)fields.Add((System.Windows.Forms.TextBox)c);
                 fields[0].Text="http://"+server.LocalEndpoint;
