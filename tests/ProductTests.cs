@@ -17,6 +17,17 @@ partial class WinHelper {
             FloatWindow.Scale=System.Windows.Interop.HwndSource.FromHwnd(h).CompositionTarget.TransformToDevice.M11;
             pet.Left=pet.Top=-11000;pet.Width=pet.Height=24;dot=DesktopMark();pet.Content=dot;pet.Show();
             BuildInput();ApplyColors();Chat();
+            OtherPage();panel.UpdateLayout();
+            if(activeMenu.DesiredSize.Height>219)throw new Exception("settings clipped "+activeMenu.DesiredSize.Height);
+            Chat();
+            var first=Endpoint.Active;
+            var more=new Endpoint{Protocol="Ollama",Url="http://127.0.0.1:22451",Model="model1",Models=new List<string>{"model1","model2"}};
+            Connection.StoreProfile(more,null);
+            if(Options(true)==null)throw new Exception("model menu missing");
+            PickProvider(more,"model2");
+            if(Endpoint.Active.Model!="model2"||Connection.DefaultProvider!=first)throw new Exception("quick model switch");
+            PickProvider(first,first.Model);Connection.Remove(more);
+            Console.WriteLine("OK settings height and chat model switching");
             for(int i=0;i<120&&!webReady&&webFailure==null;i++)await Task.Delay(100);
             if(!webReady)throw new Exception("WebView "+webFailure);
             AddMessage("test",true);
@@ -203,6 +214,12 @@ class ProductTests {
             server.Stop();Endpoint.Defaults["LM Studio"]=oldLm;Endpoint.Defaults["Ollama"]=oldOllama;
         }
     }
+    static void PreviewManager(System.Windows.Forms.Form f,string name){
+        using(var img=new System.Drawing.Bitmap(f.Width,f.Height)){
+            f.DrawToBitmap(img,new System.Drawing.Rectangle(0,0,img.Width,img.Height));
+            img.Save(Path.Combine(Path.GetTempPath(),"fp-demo-"+name+".png"),System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
     static void SetupTest(){
         var server=new TcpListener(IPAddress.Loopback,0);
         server.Start();
@@ -248,13 +265,62 @@ class ProductTests {
         Endpoint.Active=null;
         Check(Connection.Start()&&Endpoint.Active.Key=="dummy-test-key","encrypted settings reload");
         var first=Endpoint.Active;
-        var second=new Endpoint{Protocol="Ollama",Url="http://127.0.0.1:11434/api",Model="second"};
-        Connection.Save(second,true);Endpoint.Active=second;
-        Check(Connection.Start()&&Endpoint.Active.Model=="second","profile persistence");
-        foreach(var entry in Connection.Others){Connection.Choose(entry,false);break;}
-        Check(Endpoint.Active.Key==first.Key,"switch back to original profile");
-        foreach(var entry in Connection.Others){Connection.Choose(entry,true);break;}
-        Check(!new List<Endpoint>(Connection.Others).Contains(second)&&new List<Endpoint>(Connection.Others).Count==0,"remove inactive profile");
+        var second=new Endpoint{Protocol="Ollama",Url="http://127.0.0.1:11434/api",Model="second",Models=new List<string>{"second","third","third"}};
+        Connection.StoreProfile(second,null);
+        Check(Connection.Groups.Count==2&&second.Models.Count==2,"multiple providers and model dedup");
+        using(var checkForm=new System.Windows.Forms.Timer{Interval=180}){
+            bool manager=false,editor=false;
+            checkForm.Tick+=delegate{
+                var forms=System.Windows.Forms.Application.OpenForms;
+                if(forms.Count==0)return;
+                var f=forms[forms.Count-1];
+                var providers=f.Controls["providers"] as System.Windows.Forms.ListBox;
+                if(providers!=null&&!manager){
+                    manager=providers.Items.Count==2;
+                    providers.SelectedIndex=1;
+                    var choices=(System.Windows.Forms.ListBox)f.Controls["models"];
+                    choices.SelectedIndex=1;
+                    ((System.Windows.Forms.Button)f.Controls["prefer"]).PerformClick();
+                    if(Environment.GetEnvironmentVariable("FLOAT_TEST_PREVIEW")=="1")PreviewManager(f,"provider-list");
+                    f.Close();
+                }else if(f.Controls["picker"]!=null){
+                    var panel=(ModelPicker)f.Controls["picker"];
+                    editor=panel.Selected("third").Count==2;
+                    if(Environment.GetEnvironmentVariable("FLOAT_TEST_PREVIEW")=="1")PreviewManager(f,"provider-editor");
+                    f.Close();
+                }
+            };
+            checkForm.Start();Connection.Manage();Connection.Edit(false,second);
+            Check(manager&&editor&&Connection.DefaultProvider==second&&second.Preferred=="third","manage provider and choose default in UI");
+        }
+        Connection.Activate(second,"second");
+        Check(Connection.Start()&&Endpoint.Active.Model=="third","quick switch preserves startup model");
+        Connection.Remove(Endpoint.Active);
+        Check(Connection.Start()&&Endpoint.Active.Key==first.Key,"remove active and restore alternate provider");
+        string file=Path.Combine(Endpoint.Root,"connection.bin");
+        var legacy=new{Protocol=first.Protocol,Url=first.Url,Key=first.Key,Model="a",Saved=new[]{new{Protocol=first.Protocol,Url=first.Url,Key=first.Key,Model="b"},new{Protocol=first.Protocol,Url=first.Url,Key="different",Model="c"}}};
+        File.WriteAllBytes(file,System.Security.Cryptography.ProtectedData.Protect(Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(legacy)),null,System.Security.Cryptography.DataProtectionScope.CurrentUser));
+        Check(Connection.Start()&&Connection.Groups.Count==2&&Endpoint.Active.Models.Count==2,"group legacy models but isolate different keys");
+        Connection.Remove(Connection.Groups[1]);
+        Connection.StoreProfile(first,Endpoint.Active);
+        Check(Connection.Start()&&Endpoint.Active.Model=="demo","edit provider persists");
+        using(var primary=new System.Windows.Forms.ComboBox())
+        using(var picker=new ModelPicker(primary)){
+            primary.Text="alpha";
+            picker.Fill(new[]{"alpha","beta-1","beta-2","gamma"});
+            picker.Controls["modelSearch"].Text="beta";
+            var all=(System.Windows.Forms.Button)picker.Controls["all"];
+            all.PerformClick();
+            Check(picker.Selected(primary.Text).Count==3,"filtered select all keeps hidden selection");
+            picker.Controls["manualId"].Text="custom";
+            ((System.Windows.Forms.Button)picker.Controls["add"]).PerformClick();
+            Check(picker.Selected(primary.Text).Contains("custom"),"manual model");
+            var list=(System.Windows.Forms.CheckedListBox)picker.Controls["choices"];
+            list.SelectedItem="beta-2";((System.Windows.Forms.Button)picker.Controls["preferred"]).PerformClick();
+            Check(primary.Text=="beta-2","choose primary");
+            list.SetItemChecked(list.Items.IndexOf("beta-2"),false);
+            Check(primary.Text!="beta-2"&&!picker.Selected(primary.Text).Contains("beta-2"),"uncheck primary");
+        }
     }
     static void AudioTest(){
         string path=Path.Combine(Endpoint.Root,"audio.wav");
@@ -263,6 +329,12 @@ class ProductTests {
         Check(bytes.Length>=32044&&bytes.Length<=32128&&BitConverter.ToInt16(bytes,bytes.Length-2)>16000,"streamed WAV and stereo 24-bit resampling");
     }
     [STAThread] static void Main(){
+        try{RunAll();}catch(Exception e){
+            for(;e!=null;e=e.InnerException)Console.WriteLine(e.GetType().Name+" "+e.Message+" "+e.StackTrace);
+            Environment.ExitCode=1;
+        }
+    }
+    static void RunAll(){
         ChatLibraries.Init();
         System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
         var note=Connection.Handoff(new Endpoint{Protocol="Sub2API · Responses",Url="https://example.org/privatePath/v1?token=secret",Key="secret",Model="demo"},"failed");
@@ -285,6 +357,7 @@ class ProductTests {
         TestDiscovery();
         LmFirstRun();
         SetupTest();
+        SynchronizationContext.SetSynchronizationContext(null);
         if(Environment.GetEnvironmentVariable("FLOAT_TEST_OLLAMA")=="1"){
             var list=Endpoint.DetectOllama("http://127.0.0.1:11434/api",CancellationToken.None).GetAwaiter().GetResult();
             Check(list.Length>0,String.Join(", ",list));

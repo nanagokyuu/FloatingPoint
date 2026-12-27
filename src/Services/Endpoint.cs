@@ -11,6 +11,10 @@ using Map=System.Collections.Generic.Dictionary<string,object>;
 sealed partial class Endpoint {
     public string Protocol,Url,Key,Model;
     public bool TestCode;
+    public List<string> Models {get;set;}
+    public string Label {get;set;}
+    internal string Preferred;
+    internal string Caption {get{return String.IsNullOrWhiteSpace(Label)?Protocol+" · "+new Uri(Url).Host:Label;}}
     public static Endpoint Active;
     #if FLOAT_TEST
     public static readonly string Root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());

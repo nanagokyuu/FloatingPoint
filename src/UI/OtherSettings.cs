@@ -16,6 +16,7 @@ partial class WinHelper {
     }
     void OtherPage(){
         var page=ToolboxPage("其他");
+        page.Children.Add(ToolboxItem("模型管理","M9,1 L17,5 L9,9 L1,5 Z M1,9 L9,13 L17,9 M1,13 L9,17 L17,13","›",ManageProviders));
         bool skip=SkipLaunch(folder);
         var rail=new Border{Width=36,Height=21,CornerRadius=new CornerRadius(11),BorderThickness=new Thickness(1),BorderBrush=controlInk};
         var knob=new Border{Width=13,Height=13,Margin=new Thickness(3),CornerRadius=new CornerRadius(7)};

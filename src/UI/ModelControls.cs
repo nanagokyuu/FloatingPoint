@@ -46,53 +46,47 @@ partial class WinHelper {
         Emphasize(b,caption);
         return b;
     }
+    bool managingProviders;
+    void ManageProviders(){
+        if(managingProviders||importing||confirmingAccess||pending!=null){if(pending!=null)Notice("请先等待当前回复结束");return;}
+        if(!SaveDraft())return;
+        CloseCapacity();StopTyping();
+        var before=Endpoint.Active;
+        managingProviders=true;
+        try{Connection.Manage();}
+        finally{managingProviders=false;}
+        if(before!=Endpoint.Active){
+            if(!LeaveConversation(false))return;
+            effort="off";
+            if(chatShell!=null){DrawSelectors();Refresh();}
+        }
+        OtherPage();
+    }
+    void PickProvider(Endpoint profile,string id){
+        CloseCapacity();
+        if(pending!=null||importing||confirmingAccess||managingProviders)return;
+        if(profile==Endpoint.Active&&profile.Model==id)return;
+        if(!LeaveConversation())return;
+        Connection.Activate(profile,id);
+        effort="off";
+        DrawSelectors();Refresh();WebTheme();StartTyping();
+    }
     Border Options(bool models){
-        var list=new StackPanel{Width=models?208:108};
-        var heading=Label(models?"模型":"思考",11,"#626262",true);
+        var list=new StackPanel{Width=models?235:108};
+        var heading=Label(models?"模式":"思考",11,"#626262",true);
         heading.Margin=new Thickness(5,3,0,7);list.Children.Add(heading);
         bool oll=Endpoint.Active.Protocol=="Ollama";
-        string[] ids=models?new[]{"chat",AgentId,"setup","add"}:oll?new[]{"off","on"}:new[]{"off","low","medium","high"};
-        string[] names=models?new[]{"普通聊天","Agent","接口设置…","添加连接…"}:oll?new[]{"关","开"}:new[]{"关","低","中","高"};
+        string[] ids=models?new[]{"chat",AgentId}:oll?new[]{"off","on"}:new[]{"off","low","medium","high"};
+        string[] names=models?new[]{"普通聊天","Agent"}:oll?new[]{"关","开"}:new[]{"关","低","中","高"};
         for(int i=0;i<ids.Length;i++){
             string id=ids[i];bool active=id==(models?model:effort);
             var b=MenuChoice(names[i],()=>{
-                if(id=="setup"||id=="add"){
-                    if(pending!=null||confirmingAccess||!SaveDraft())return;
-                    CloseCapacity();StopTyping();
-                    try{if(Connection.Edit(id=="add")){NewSession();effort="off";DrawSelectors();}}
-                    finally{StartTyping();}
-                }else if(models)SetModel(id);else if(pending==null){effort=id;SaveSelection();}
+                if(models)SetModel(id);
+                else if(pending==null){effort=id;SaveSelection();}
             },active);
             b.Margin=new Thickness(0,0,0,1);list.Children.Add(b);
         }
-        if(models){
-            var saved=new StackPanel();
-            foreach(var item in Connection.Others){
-                var profile=item;
-                var row=new DockPanel();
-                Border del=null;
-                bool armed=false;
-                del=Button("×",()=>{
-                    if(pending!=null)return;
-                    if(!armed){armed=true;((TextBlock)del.Child).Text="删?";return;}
-                    try{Connection.Choose(profile,true);CloseCapacity();}catch{Notice("删除连接失败");}
-                });
-                del.Width=32;del.Height=29;del.Padding=new Thickness(0);del.ToolTip="移除连接";
-                Add(row,del,Dock.Right);
-                string title=profile.Protocol+" · "+profile.Model;
-                var pick=Button("",()=>{
-                    if(pending!=null||confirmingAccess||!SaveDraft())return;
-                    CloseCapacity();
-                    try{Connection.Choose(profile,false);NewSession();effort="off";DrawSelectors();}
-                    catch{Notice("切换连接失败");}
-                });
-                var label=Label(title,11,Ink,true);
-                label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;
-                pick.Height=29;pick.ToolTip=title+" · "+new Uri(profile.Url).Host;pick.Child=label;
-                row.Children.Add(pick);saved.Children.Add(row);
-            }
-            if(saved.Children.Count>0)list.Children.Add(new ScrollViewer{Content=saved,MaxHeight=116,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
-        }
+        if(models)AddModelGroups(list);
         return new Border{Child=list,Background=paper,BorderBrush=Brushes.Transparent,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Padding=new Thickness(8)};
     }
     Border CompactButton(string label,Action click,bool active){

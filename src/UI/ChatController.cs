@@ -63,7 +63,7 @@ partial class WinHelper {
     }
     async void Submit()
     {
-        if(importing||confirmingAccess)return;
+        if(importing||confirmingAccess||managingProviders)return;
         if(Composing){FeedPinyin(32);return;}
         string draft=box.Text;
         if((draft.Trim().Length==0&&!HasAttachments)||pending!=null||menu)return;
