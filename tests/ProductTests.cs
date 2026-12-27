@@ -17,7 +17,7 @@ class ProductTests {
         try{
             var e=new Endpoint{Model="demo",Key="dummy",Protocol=protocol,Url="http://"+server.LocalEndpoint};
             var token=new CancellationTokenSource(10000).Token;
-            var client=e.Send("test",new List<object>{DialogueBuffer.User("ping",new List<string>{"AAAA"})},16,"auto",delegate{},token);
+            var client=e.Send("test",new List<object>{DialogueBuffer.User("ping",new List<string>{"AAAA"})},16,"off",delegate{},token);
             using(var socket=await server.AcceptTcpClientAsync()){
                 var stream=socket.GetStream();
                 var reader=new StreamReader(stream);
@@ -62,7 +62,7 @@ class ProductTests {
                 var fields=new List<System.Windows.Forms.TextBox>();
                 foreach(System.Windows.Forms.Control c in f.Controls)if(c is System.Windows.Forms.TextBox)fields.Add((System.Windows.Forms.TextBox)c);
                 fields[0].Text="http://"+server.LocalEndpoint;
-                fields[1].Text="dummy-test-key";fields[2].Text="demo";
+                fields[1].Text="dummy-test-key";f.Controls["model"].Text="demo";
                 f.AcceptButton.PerformClick();
             };
             timer.Start();Check(Connection.Start(),"first setup");
@@ -72,11 +72,39 @@ class ProductTests {
         Check(Connection.Start()&&Endpoint.Active.Key=="dummy-test-key","encrypted settings reload");
     }
     [STAThread] static void Main(){
+        System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
         SetupTest();
+        if(Environment.GetEnvironmentVariable("FLOAT_TEST_OLLAMA")=="1"){
+            var list=Endpoint.DetectOllama("http://127.0.0.1:11434/api",CancellationToken.None).GetAwaiter().GetResult();
+            Check(list.Length>0,String.Join(", ",list));
+        }
+        if(Environment.GetEnvironmentVariable("FLOAT_TEST_PACK")=="1"){
+            Console.WriteLine("Testing optional speech download");
+            Console.WriteLine(Endpoint.Root);
+            string cache=Environment.GetEnvironmentVariable("FLOAT_TEST_MODEL");
+            if(!String.IsNullOrEmpty(cache)){
+                string path=Path.Combine(Endpoint.Root,"Speech-Medium-v1","model");
+                Directory.CreateDirectory(path);
+                string dst=Path.Combine(path,"model.bin.part");
+                File.Copy(cache,dst);
+                using(var file=File.OpenWrite(dst))file.SetLength(file.Length-1048576);
+            }
+            var job=Task.Run(()=>SpeechPack.Install(CancellationToken.None));
+            while(!job.IsCompleted){Thread.Sleep(3000);Console.WriteLine(SpeechPack.Status);}
+            if(job.IsFaulted){for(Exception ex=job.Exception;ex!=null;ex=ex.InnerException)Console.WriteLine(ex.GetType().Name+" "+ex.Message);Environment.Exit(2);}job.GetAwaiter().GetResult();
+            Check(SpeechPack.Installed,"model installed");
+            var audio=File.ReadAllBytes(Environment.GetEnvironmentVariable("FLOAT_TEST_WAV"));
+            using(var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(2))){
+                try{
+                    string transcript=VoiceText.ConvertSpeech(audio,cancel.Token).GetAwaiter().GetResult();
+                    Check(transcript.Length>0,"transcription "+transcript);
+                }finally{VoiceText.Release();}
+            }
+        }
         Test("OpenAI","/v1/chat/completions","authorization: bearer dummy","image_url","data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]").GetAwaiter().GetResult();
         Test("Anthropic","/v1/messages","x-api-key: dummy","media_type","data: {\"delta\":{\"text\":\"OK\"}}").GetAwaiter().GetResult();
         Test("Gemini","/v1beta/models/demo:streamGenerateContent?alt=sse","x-goog-api-key: dummy","inline_data","data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"OK\"}]}}]}").GetAwaiter().GetResult();
-        Test("Ollama","/api/chat","authorization: bearer dummy","images","{\"message\":{\"content\":\"OK\"},\"done\":true}").GetAwaiter().GetResult();
+        Test("Ollama","/api/chat","authorization: bearer dummy","\"think\":false","{\"message\":{\"content\":\"OK\"},\"done\":true}").GetAwaiter().GetResult();
         Check(WinHelper.Command("ordinary text")==null,"plain reply");
         var cmd=WinHelper.Command("{\"powershell\":\"Write-Output (123+456)\"}");
         Directory.CreateDirectory(Path.Combine(Endpoint.Root,"Workspace"));

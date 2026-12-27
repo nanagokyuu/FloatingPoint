@@ -119,10 +119,10 @@ partial class WinHelper : Application
     readonly FloatWindow panel=new FloatWindow("浮点 · 对话",336,500);
     public WinHelper(){panel.KeepAbove=pet;}
     readonly LocalChat api=new LocalChat();
-    string model="chat",effort="auto";
+    string model="chat",effort="off";
     bool IsCloud {get{return AgentMode||LocalChat.IsCloud(model);}}
     int Capacity {get{return windowK*1024;}}
-    string EffortLabel {get{return effort=="auto"?"默认":effort=="medium"?"中":effort=="low"?"低":effort=="high"?"高":effort=="max"?"最高":effort=="on"?"开":"关";}}
+    string EffortLabel {get{return effort=="medium"?"中":effort=="low"?"低":effort=="high"?"高":effort=="max"?"最高":effort=="on"?"开":"关";}}
 
     const int DefaultWindowK=16;
     int windowK=DefaultWindowK;

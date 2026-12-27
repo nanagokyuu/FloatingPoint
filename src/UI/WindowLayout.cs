@@ -45,7 +45,7 @@ partial class WinHelper {
         panel.FitTo(target);
     }
     Rect PanelBounds(){
-        bool chat=!menu||subpage!=null;
+        bool chat=!menu||subpage!=null||voicePageRoot!=null;
         var a=WorkArea();
         if(chat&&chatPosition.HasValue){
             var pos=chatPosition.Value;

@@ -42,11 +42,11 @@ static class VoiceText {
     public static void Warm(bool cpu=false){
         if(worker!=null&&!worker.HasExited)return;
         Release();
-        string python=LocalCompiler.Find("python");
+        string python=SpeechPack.ExistingPython();
         if(!File.Exists(python))throw new ApplicationException("未找到本地转写环境");
         string script;
         using(var r=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("speech.py")))script=r.ReadToEnd();
-        var start=new ProcessStartInfo(python,"-I -c \""+script+"\""+(cpu?" --cpu":"")){
+        var start=new ProcessStartInfo(python,"-I -c \""+script+"\""+(SpeechPack.Installed?" --bundled":cpu?" --cpu":"")){
             CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,
             RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8,
             WorkingDirectory=Path.GetDirectoryName(python)};

@@ -12,7 +12,7 @@ sealed class LocalChat
     public const string FocusPrompt = "你是对话助手。自然简洁地回答，按需用 Markdown 和 LaTeX。只给用户需要的答案和解释，不输出内部思考，不声称执行过操作。";
     public static bool IsCloud(string id){return Endpoint.Active.Protocol!="Ollama";}
     public static string ModelLabel(string id){return Endpoint.Active.Model;}
-    public static string Level(string id,string effort){return effort??"auto";}
+    public static string Level(string id,string effort){return String.IsNullOrEmpty(effort)||effort=="auto"?"off":effort;}
     public List<object> History(int budget,out int omitted){return buffer.Select(budget,out omitted);}
     public void Record(string text,List<string> photos,string reply){buffer.Commit(text,photos,reply);}
     public int OmittedTurns {get;private set;}

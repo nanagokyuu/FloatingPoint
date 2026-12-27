@@ -29,6 +29,7 @@ static class Bootstrap {
     [STAThread] static void Main()
     {
         // Children inherit this process-local setting: report loader errors instead of blocking on system dialogs.
+        System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
         SetErrorMode(GetErrorMode()|1u);
         RunSingle(@"Local\WinHelper.Public01.Panel",@"Local\FloatWake.Public01",signal=>{
             if(!Connection.Start())return;

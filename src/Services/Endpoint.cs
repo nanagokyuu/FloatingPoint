@@ -18,6 +18,27 @@ sealed class Endpoint {
     public static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FloatingPoint.Public");
  #endif
     static readonly HttpClient client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromMinutes(6)};
+    static readonly HttpClient local=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false}){Timeout=TimeSpan.FromMinutes(6)};
+    internal static async Task<string[]> DetectOllama(string address,CancellationToken token){
+        Uri uri;
+        if(!Uri.TryCreate(address,UriKind.Absolute,out uri)||!uri.IsLoopback||
+           (uri.Scheme!="http"&&uri.Scheme!="https")||uri.UserInfo!=""||uri.Query!=""||uri.Fragment!="")
+            throw new ApplicationException("自动检测仅支持本机地址");
+        string path=uri.AbsolutePath.TrimEnd('/');
+        if(path.EndsWith("/chat"))path=path.Substring(0,path.Length-5);
+        var target=uri.GetLeftPart(UriPartial.Authority)+(path==""?"/api":path)+"/tags";
+        using(var response=await local.GetAsync(target,token)){
+            response.EnsureSuccessStatusCode();
+            var payload=new JavaScriptSerializer().DeserializeObject(await response.Content.ReadAsStringAsync());
+            var names=new List<string>();
+            var items=Get(payload,"models") as object[];
+            if(items!=null)foreach(var item in items){
+                string id=(Get(item,"name")??Get(item,"model")) as string;
+                if(!String.IsNullOrWhiteSpace(id)&&!names.Contains(id))names.Add(id);
+            }
+            return names.ToArray();
+        }
+    }
     public Uri Address(){
         Uri u;
         if(String.IsNullOrWhiteSpace(Model)||!Uri.TryCreate(Url,UriKind.Absolute,out u)||u.UserInfo!=""||u.Query!=""||u.Fragment!=""||
@@ -77,14 +98,20 @@ sealed class Endpoint {
         var body=new Map{{"model",Model},{"messages",messages},{"stream",true}};
         if(gem)body=new Map{{"system_instruction",new{parts=new[]{new{text=system}}}},{"contents",messages}};
         if(ant){body["system"]=system;body["max_tokens"]=4096;}
-        if(oll){body["options"]=new{num_ctx=k*1024};if(effort!="auto")body["think"]=effort!="off";}
-        if(!gem&&!ant&&!oll&&effort!="auto")body["reasoning_effort"]=effort;
+        if(oll){body["options"]=new{num_ctx=k*1024};body["think"]=effort=="on";}
+        if(!gem&&!ant&&!oll){
+            bool enabled=effort!="auto"&&effort!="off";
+            if(Address().Host=="api.deepseek.com"||Model.StartsWith("deepseek-v4",StringComparison.OrdinalIgnoreCase))
+                body["thinking"]=new{type=enabled?"enabled":"disabled"};
+            else if(enabled)body["reasoning_effort"]=effort;
+            else if(Model.StartsWith("gpt-5.",StringComparison.OrdinalIgnoreCase)&&!Model.Contains("pro"))body["reasoning_effort"]="none";
+        }
         Input=Output=0;
         using(var req=new HttpRequestMessage(HttpMethod.Post,Address())){
             if(ant)req.Headers.Add("anthropic-version","2023-06-01");
             if(!String.IsNullOrEmpty(Key))req.Headers.Add(ant?"x-api-key":gem?"x-goog-api-key":"Authorization",(ant||gem?"":"Bearer ")+Key);
             req.Content=new StringContent(json.Serialize(body),Encoding.UTF8,"application/json");
-            using(var res=await client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,token)){
+            using(var res=await (req.RequestUri.IsLoopback?local:client).SendAsync(req,HttpCompletionOption.ResponseHeadersRead,token)){
                 if(!res.IsSuccessStatusCode)throw new ApplicationException("HTTP "+(int)res.StatusCode+" · 请核对协议、地址、密钥和模型");
                 var answer=new StringBuilder();
                 using(var stream=await res.Content.ReadAsStreamAsync())

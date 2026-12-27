@@ -25,7 +25,7 @@ partial class WinHelper {
         string draft=box.Text;var files=pics.ToArray();var voiceDraft=attached.ToArray();var docs=documents.ToArray();
         if(!LeaveConversation(false))return;
 
-        model=next;if(!IsCloud)windowK=DefaultWindowK;effort="auto";attached.AddRange(voiceDraft);documents.AddRange(docs);DrawChips();
+        model=next;if(!IsCloud)windowK=DefaultWindowK;effort="off";attached.AddRange(voiceDraft);documents.AddRange(docs);DrawChips();
         box.Text=draft;anchor=caret=draft.Length;pics.AddRange(files);DrawTray();
         DrawSelectors();Refresh();WebTheme();
     }
@@ -51,15 +51,15 @@ partial class WinHelper {
         var heading=Label(models?"模型":"思考",11,"#626262",true);
         heading.Margin=new Thickness(5,3,0,7);list.Children.Add(heading);
         bool oll=Endpoint.Active.Protocol=="Ollama";
-        string[] ids=models?new[]{"chat",AgentId,"setup"}:oll?new[]{"auto","off","on"}:new[]{"auto","low","medium","high"};
-        string[] names=models?new[]{"普通聊天","Agent","接口设置…"}:oll?new[]{"默认","关闭","开启"}:new[]{"默认","低","中","高"};
+        string[] ids=models?new[]{"chat",AgentId,"setup"}:oll?new[]{"off","on"}:new[]{"off","low","medium","high"};
+        string[] names=models?new[]{"普通聊天","Agent","接口设置…"}:oll?new[]{"关","开"}:new[]{"关","低","中","高"};
         for(int i=0;i<ids.Length;i++){
             string id=ids[i];bool active=id==(models?model:effort);
             var b=MenuChoice(names[i],()=>{
                 if(id=="setup"){
                     if(pending!=null||confirmingAccess||!SaveDraft())return;
                     CloseCapacity();StopTyping();
-                    try{if(Connection.Edit()){NewSession();effort="auto";DrawSelectors();}}
+                    try{if(Connection.Edit()){NewSession();effort="off";DrawSelectors();}}
                     finally{StartTyping();}
                 }else if(models)SetModel(id);else if(pending==null){effort=id;SaveSelection();}
             },active);
@@ -200,14 +200,14 @@ partial class WinHelper {
         if(AgentMode){
             var dir=IconButton("folder","打开 "+Workspace,OpenAgentWorkspace);
             dir.Height=dir.Width=25;
-            level=CompactButton("思考"+EffortLabel,()=>OpenOptions(level,Options(false)),effort!="auto");
+            level=CompactButton("思考"+EffortLabel,()=>OpenOptions(level,Options(false)),effort!="off");
         if(Endpoint.Active.Protocol=="Gemini"||Endpoint.Active.Protocol=="Anthropic")level.Visibility=Visibility.Collapsed;
             selectors.Children.Add(provider);selectors.Children.Add(dir);selectors.Children.Add(level);selectors.Children.Add(AccessButton());
             return;
         }
         capacity=CompactButton(windowK+"K",()=>OpenCapacity(capacity),false);
         capacity.ToolTip="对话上下文预算";
-        level=CompactButton("思考"+EffortLabel,()=>OpenOptions(level,Options(false)),effort!="auto");
+        level=CompactButton("思考"+EffortLabel,()=>OpenOptions(level,Options(false)),effort!="off");
         if(Endpoint.Active.Protocol=="Gemini"||Endpoint.Active.Protocol=="Anthropic")level.Visibility=Visibility.Collapsed;
         level.ToolTip="选择思考程度";
         foreach(var b in new[]{provider,capacity,level})selectors.Children.Add(b);

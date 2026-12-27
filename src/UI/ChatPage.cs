@@ -23,12 +23,7 @@ partial class WinHelper {
     DockPanel subpage;
     Grid chatPages;
     DockPanel chatPageRoot,voicePageRoot;
-    void PageHeader(DockPanel root,bool voice){
-        if(voice){
-            recordControl=Button(recording!=null?"停止录音":"开始录音",VoiceToggle);
-            SubHeader(root,"录音",recordControl);
-            return;
-        }
+    void PageHeader(DockPanel root){
         var handle=HeaderLine();
         var line=new DockPanel();
         Add(line,IconButton("close","收起 · Ctrl+Alt+Y",CloseChat),Dock.Right);
@@ -56,7 +51,7 @@ partial class WinHelper {
             return;
         }
         var root=new DockPanel();
-        PageHeader(root,false);
+        PageHeader(root);
         progress=Label("",11,"#656565");
         progress.TextWrapping=TextWrapping.NoWrap;progress.TextTrimming=TextTrimming.CharacterEllipsis;
         progress.Margin=new Thickness(2,0,2,6);

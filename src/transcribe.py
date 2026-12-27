@@ -1,4 +1,4 @@
-import io,os,sys,struct
+import io,os,sys,struct,wave
 from pathlib import Path
 os.environ['HF_HUB_OFFLINE']='1'
 import subprocess
@@ -29,14 +29,19 @@ class ReusableModel(WhisperModel):
         return result
     def recognize(self,raw):
         try:
-            segments,info=self.transcribe(io.BytesIO(raw),beam_size=2,vad_filter=True,condition_on_previous_text=False)
+            with wave.open(io.BytesIO(raw),'rb') as wav:
+                if (wav.getframerate(),wav.getnchannels(),wav.getsampwidth())!=(16000,1,2):
+                    raise ValueError('expected 16 kHz mono PCM')
+                pcm=np.frombuffer(wav.readframes(wav.getnframes()),dtype='<i2').astype(np.float32)/32768
+            segments,info=self.transcribe(pcm,beam_size=2,vad_filter=True,condition_on_previous_text=False)
             return ''.join(s.text for s in segments).strip()
         finally:
             self.cache=None
 base=Path.home()/'.cache/huggingface/hub/models--Systran--faster-whisper-medium/snapshots'
-path=next(d for d in base.iterdir() if (d/'model.bin').is_file())
+path=Path(sys.executable).parent.parent/'model' if '--bundled' in sys.argv else next(d for d in base.iterdir() if (d/'model.bin').is_file())
 def load(gpu):
     return ReusableModel(str(path),device='cuda' if gpu else 'cpu',compute_type='int8_float16' if gpu else 'int8',cpu_threads=6,local_files_only=True)
+if '--bundled' in sys.argv:gpu=False
 try:model=load(gpu)
 except Exception:
     gpu=False
