@@ -1,0 +1,10 @@
+librime 1.19.0 (Windows MSVC x64, unmodified standalone dynamic library)
+https://github.com/rime/librime/releases/tag/1.19.0
+Release archive SHA256 bbe49f598d85f6877637ddc912eb2915cc9e0d3901cf0853d64296ae6606e124
+
+Rime Pinyin Simplified (Apache 2.0)
+https://github.com/rime/rime-pinyin-simp/tree/615f873
+Rime Prelude (LGPL 3.0)
+https://github.com/rime/rime-prelude/tree/f841557
+
+Float customizations: default.yaml selects pinyin_simp; pinyin_simp.schema.yaml omits stroke reverse lookup and enables five candidates per page. The editable data sources are provided beside the build folder. Rebuild using rime_deployer --build user data data/build from the matching librime distribution with the data folder pointing to a copy of Pinyin and an empty writable user folder.

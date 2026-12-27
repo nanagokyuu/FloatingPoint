@@ -1,0 +1,39 @@
+﻿using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+partial class WinHelper {
+    static bool SkipLaunch(string dir){return Bootstrap.SkipLaunch(dir);}
+    bool SaveLaunchChoice(bool skip){
+        try{
+            Directory.CreateDirectory(folder);
+            AtomicFile.WriteText(Path.Combine(folder,"skip-launch.txt"),skip?"1":"0");
+            return true;
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+        return false;
+    }
+    void OtherPage(){
+        var page=ToolboxPage("其他");
+        bool skip=SkipLaunch(folder);
+        var rail=new Border{Width=36,Height=21,CornerRadius=new CornerRadius(11),BorderThickness=new Thickness(1),BorderBrush=controlInk};
+        var knob=new Border{Width=13,Height=13,Margin=new Thickness(3),CornerRadius=new CornerRadius(7)};
+        rail.Child=knob;
+        var warning=Label("",12);warning.Margin=new Thickness(9,0,0,0);
+        Action paint=()=>{
+            rail.Background=skip?controlInk:Brushes.Transparent;
+            knob.Background=skip?(Light(controlInk.Color)?Brushes.Black:Brushes.White):controlInk;
+            knob.HorizontalAlignment=skip?HorizontalAlignment.Right:HorizontalAlignment.Left;
+            System.Windows.Automation.AutomationProperties.SetName(rail,skip?"已开启":"已关闭");
+        };
+        var toggle=Button("跳过开场动画",()=>{
+            if(!SaveLaunchChoice(!skip)){warning.Text="设置保存失败";return;}
+            warning.Text="";skip=!skip;paint();
+        });
+        toggle.Height=42;toggle.Padding=new Thickness(8,0,8,0);
+        toggle.Child=Row(rail,Label("跳过开场动画",13));
+        paint();page.Children.Add(toggle);page.Children.Add(warning);
+        ShowMenuPage(page);
+    }
+}

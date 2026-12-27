@@ -1,0 +1,48 @@
+﻿# 浮点 · FloatingPoint
+
+Windows x64 桌面悬浮助手。双击浮点聊天，右键打开工具。支持截图、系统录音、文件和图片、Markdown 与公式、会话历史、模拟输入，以及可选的本机代码验证。
+
+[下载安装包](https://github.com/w2697134/FloatingPoint/releases/latest/download/FloatingPoint-Setup.exe) · [免安装 ZIP](https://github.com/w2697134/FloatingPoint/releases/latest/download/FloatingPoint-win-x64.zip)
+
+## 首次使用
+
+1. 在 Windows 10/11 x64 准备 .NET Framework 4.8 和 WebView2 Runtime。安装包未签名，按当前用户安装。使用免安装版时请完整解压。
+2. 选择接口协议，填写 API URL、密钥和模型 ID。本机免鉴权服务可以留空密钥。点击「测试并保存」，收到有效正文后进入。测试会发一条简短请求，云端可能计费。
+3. 点聊天输入框的模型按钮，在「普通聊天」「Agent」「接口设置」之间切换。保存新配置后开启新会话。当前只保存一套连接，旧会话继续提问时会将上下文发往当前接口。
+
+| 协议 | API URL 示例 | 模型 ID |
+| --- | --- | --- |
+| OpenAI Chat Completions | https://api.openai.com/v1 | 使用账户可用的模型名 |
+| DeepSeek，选 OpenAI | https://api.deepseek.com/v1 | 使用服务商模型名 |
+| Anthropic Messages | https://api.anthropic.com/v1 | 使用 Claude 模型 ID |
+| Gemini 原生 | https://generativelanguage.googleapis.com/v1beta | 不含 models/ 前缀 |
+| Ollama | http://127.0.0.1:11434/api | 填本机已下载的完整名称 |
+
+远程连接仅接受 HTTPS。使用支持流式输出的模型。兼容服务请填到版本路径，图片与思考档位取决于模型，默认不强制思考参数。K 值用于选择历史消息，Ollama 同时设置 num_ctx。部分服务不返回用量。
+
+## 快捷键
+
+| 快捷键 | 功能 |
+| --- | --- |
+| Ctrl + Alt + Y | 开关聊天 |
+| Ctrl + Alt + J / K | 手动截图 / 居中选框 |
+| Ctrl + Alt + V | 录音控制条 |
+
+若有快捷键冲突，请退出其他版本。防截屏使用 Windows 窗口保护，不能保证拦截全部捕获方式。
+
+## 权限与隐私
+
+- 普通聊天默认不执行代码。在接口设置中可自行开启代码验证。验证使用本机 JDK、Python、GCC 或 G++，需要加入 PATH。程序限制时间、内存和输出，低完整性运行仍有风险，不适合不可信代码。
+- Agent 使用当前模型按约定返回命令，无需额外的 Agent 客户端。工作目录为 %LOCALAPPDATA%\FloatingPoint.Public\Workspace。默认每条 PowerShell 命令先确认，输出发回模型。单条限时 30 秒，每轮最多执行 7 次。模型不遵循命令格式时会直接显示文字。
+- 工作目录不限制文件访问。命令可能读取其他目录、修改文件或访问网络。「完全访问」在当前会话跳过确认，仅在信任模型和输入时启用。请避免提交敏感信息。
+- 配置使用 Windows DPAPI 在当前用户下加密，数据目录为 %LOCALAPPDATA%\FloatingPoint.Public。录音等文件保留在本机，选择附件或转写发送时会交给配置的服务。退出后删除 connection.bin 可重设连接。
+- PDF 解析需要 Python 和 pypdf。离线转写需要 Python、numpy、faster-whisper 以及预先缓存的 Systran/faster-whisper-medium 模型。可选依赖不随安装包分发。
+
+## 构建与测试
+
+在 Windows x64 安装 .NET Framework 4.8 和 PowerShell 7，运行 `pwsh -File ./Package.ps1`。产物在 dist 目录。测试使用本机回环模拟服务和一条 PowerShell 算术命令，不需要云端密钥。前端已预构建，修改后在 src/web 运行 `npm ci` 和 `node build.cjs`。
+
+安装目录为 %LOCALAPPDATA%\Programs\FloatingPoint。卸载时退出程序，删除安装目录和「浮点 · 通用版」快捷方式。数据目录单独保留，清理前请备份工作文件。
+
+第三方声明见 src/lib/Notices.txt、src/web/dist/notices.txt 及 src/native 目录内的许可文件。
+

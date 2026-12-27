@@ -1,0 +1,89 @@
+﻿using System;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Text;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
+
+partial class WinHelper {void RunProductTests(){Shutdown();}}
+class ProductTests {
+    static void Check(bool pass,string label){if(!pass)throw new Exception(label);Console.WriteLine("OK "+label);}
+    static async Task Test(string protocol,string path,string auth,string body,string response){
+        var server=new TcpListener(IPAddress.Loopback,0);
+        server.Start();
+        try{
+            var e=new Endpoint{Model="demo",Key="dummy",Protocol=protocol,Url="http://"+server.LocalEndpoint};
+            var token=new CancellationTokenSource(10000).Token;
+            var client=e.Send("test",new List<object>{DialogueBuffer.User("ping",new List<string>{"AAAA"})},16,"auto",delegate{},token);
+            using(var socket=await server.AcceptTcpClientAsync()){
+                var stream=socket.GetStream();
+                var reader=new StreamReader(stream);
+                string headers="",line;
+                int len=0;
+                while(!String.IsNullOrEmpty(line=await reader.ReadLineAsync())){
+                    headers+=line+"\n";
+                    if(line.StartsWith("Content-Length:"))len=int.Parse(line.Split(':')[1]);
+                }
+                var cont=Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n");stream.Write(cont,0,cont.Length);
+                var data=new char[len];reader.ReadBlock(data,0,len);
+                Check(headers.Contains("POST "+path+" ")&&headers.ToLowerInvariant().Contains(auth)&&new string(data).Contains(body),protocol+" protocol");
+                var bytes=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"+response+"\n");
+                stream.Write(bytes,0,bytes.Length);
+            }
+            Check(await client=="OK",protocol+" output");
+        }finally{server.Stop();}
+    }
+    static void SetupTest(){
+        var server=new TcpListener(IPAddress.Loopback,0);
+        server.Start();
+        var worker=Task.Run(async delegate{
+            using(var socket=await server.AcceptTcpClientAsync()){
+                var stream=socket.GetStream();
+                var input=new StreamReader(stream);
+                string header;
+                int len=0;
+                while(!String.IsNullOrEmpty(header=await input.ReadLineAsync()))
+                    if(header.StartsWith("Content-Length:"))len=int.Parse(header.Split(':')[1]);
+                var data=new char[len];input.ReadBlock(data,0,len);
+                var bytes=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]\n");
+                stream.Write(bytes,0,bytes.Length);
+            }
+        });
+        int ticks=0;
+        using(var timer=new System.Windows.Forms.Timer{Interval=150}){
+            timer.Tick+=delegate{
+                if(System.Windows.Forms.Application.OpenForms.Count==0)return;
+                var f=System.Windows.Forms.Application.OpenForms[0];
+                if(++ticks>60){f.Close();return;}
+                if(ticks!=1)return;
+                var fields=new List<System.Windows.Forms.TextBox>();
+                foreach(System.Windows.Forms.Control c in f.Controls)if(c is System.Windows.Forms.TextBox)fields.Add((System.Windows.Forms.TextBox)c);
+                fields[0].Text="http://"+server.LocalEndpoint;
+                fields[1].Text="dummy-test-key";fields[2].Text="demo";
+                f.AcceptButton.PerformClick();
+            };
+            timer.Start();Check(Connection.Start(),"first setup");
+        }
+        server.Stop();worker.Wait();
+        Endpoint.Active=null;
+        Check(Connection.Start()&&Endpoint.Active.Key=="dummy-test-key","encrypted settings reload");
+    }
+    [STAThread] static void Main(){
+        SetupTest();
+        Test("OpenAI","/v1/chat/completions","authorization: bearer dummy","image_url","data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]").GetAwaiter().GetResult();
+        Test("Anthropic","/v1/messages","x-api-key: dummy","media_type","data: {\"delta\":{\"text\":\"OK\"}}").GetAwaiter().GetResult();
+        Test("Gemini","/v1beta/models/demo:streamGenerateContent?alt=sse","x-goog-api-key: dummy","inline_data","data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"OK\"}]}}]}").GetAwaiter().GetResult();
+        Test("Ollama","/api/chat","authorization: bearer dummy","images","{\"message\":{\"content\":\"OK\"},\"done\":true}").GetAwaiter().GetResult();
+        Check(WinHelper.Command("ordinary text")==null,"plain reply");
+        var cmd=WinHelper.Command("{\"powershell\":\"Write-Output (123+456)\"}");
+        Directory.CreateDirectory(Path.Combine(Endpoint.Root,"Workspace"));
+        var result=WinHelper.ExecuteTool(cmd,CancellationToken.None);
+        Check(result.Contains("579"),"PowerShell "+result);
+
+        var b=new DialogueBuffer();b.Commit("hello",new List<string>(),"hi");int skip;
+        Check(b.Select(1024,out skip).Count==2,"history");
+    }
+}

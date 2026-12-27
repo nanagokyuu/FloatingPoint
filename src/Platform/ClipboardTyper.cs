@@ -1,0 +1,156 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+// Only consumes the clipboard snapshot taken by an explicit typing shortcut.
+internal sealed class TypeProfile {
+    public int speed=3000;
+    public bool human=true,keys=true,code=true;
+    public TypeProfile Copy(){return (TypeProfile)MemberwiseClone();}
+    public void Load(IEnumerable<string> lines){
+        foreach(var row in lines){
+            var pair=row.Split('=');
+            if(pair.Length!=2)continue;
+            int value;
+            if(!int.TryParse(pair[1],out value))continue;
+            switch(pair[0].Trim()){
+                case "cpm": speed=Math.Max(30,Math.Min(value,6000));break;
+                case "keys":keys=value==1;break;
+                case "human":human=value==1;break;
+                case "code":code=value==1;break;
+            }
+        }
+    }
+    public string Serialize(){
+        return String.Format("cpm={0}\nhuman={1}\nkeys={2}\ncode={3}",speed,human?1:0,keys?1:0,code?1:0);
+    }
+    public string Prepare(string raw){
+        string text=raw.Replace("\r\n","\n").Replace('\r','\n');
+        if(!code)return text;
+        var lines=new List<string>(text.Split('\n'));
+        bool python=false;
+        int last=lines.Count-1;
+        while(last>0&&String.IsNullOrWhiteSpace(lines[last]))last--;
+        if(last>0&&lines[0].Trim().StartsWith("```")&&lines[last].Trim()=="```"){
+            python=lines[0].Trim().ToLowerInvariant().StartsWith("```py");
+            lines.RemoveRange(last,lines.Count-last);lines.RemoveAt(0);
+        }
+        // Editors with auto-indent add indentation after Enter. Preserve Python blocks.
+        if(!python)for(int i=0;i<lines.Count;i++)lines[i]=lines[i].TrimStart(' ','\t','　');
+        return String.Join("\n",lines);
+    }
+}
+internal static class ClipboardTyper {
+    // Win64 INPUT union: KEYBDINPUT starts at offset 8.
+    [StructLayout(LayoutKind.Explicit,Size=40)]
+    internal struct Stroke {
+        [FieldOffset(0)] public uint kind;
+        [FieldOffset(8)] public ushort key;
+        [FieldOffset(10)] public ushort scan;
+        [FieldOffset(12)] public uint flags;
+    }
+    [DllImport("user32.dll")]static extern uint SendInput(uint count,Stroke[] events,int bytes);
+    [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+    [DllImport("user32.dll")]static extern IntPtr GetKeyboardLayout(uint thread);
+    [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")]static extern short GetKeyState(int key);
+    [DllImport("user32.dll")]static extern short VkKeyScanExW(char c,IntPtr layout);
+    [DllImport("user32.dll")]static extern uint MapVirtualKeyExW(uint key,uint mode,IntPtr layout);
+    [DllImport("user32.dll")]static extern bool GetGUIThreadInfo(uint thread,ref Gui info);
+    [DllImport("user32.dll")]static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr window,StringBuilder text,int capacity);
+    [StructLayout(LayoutKind.Sequential)]
+    struct Gui {
+        public int size,flags;
+        public IntPtr active,focus,capture,menu,move,caret;
+        public int l,t,r,b;
+    }
+    internal sealed class Target {
+        internal IntPtr window,focus,layout;
+        internal uint thread;
+        internal bool caps;
+        public bool Same(){
+            if(window!=GetForegroundWindow())return false;
+            var g=new Gui{size=Marshal.SizeOf(typeof(Gui))};
+            return GetGUIThreadInfo(thread,ref g)&&focus==g.focus;
+        }
+    }
+    public static Target Current(){
+        var h=GetForegroundWindow();
+        if(h==IntPtr.Zero||h==GetShellWindow())return null;
+        uint pid;uint tid=GetWindowThreadProcessId(h,out pid);
+        if(tid==0||pid==Process.GetCurrentProcess().Id)return null;
+        var name=new StringBuilder(128);GetClassName(h,name,128);
+        switch(name.ToString()){
+            case "Progman":case "WorkerW":case "Shell_TrayWnd":case "Shell_SecondaryTrayWnd":
+            case "NotifyIconOverflowWindow":case "MultitaskingViewFrame":return null;
+        }
+        var g=new Gui{size=Marshal.SizeOf(typeof(Gui))};
+        if(!GetGUIThreadInfo(tid,ref g)||g.focus==IntPtr.Zero)return null;
+        return new Target{window=h,thread=tid,focus=g.focus,layout=GetKeyboardLayout(tid),caps=(GetKeyState(20)&1)!=0};
+    }
+    static void Pair(List<Stroke> seq,ushort scan,uint flags){
+        seq.Add(new Stroke{kind=1,scan=scan,flags=flags});
+        seq.Add(new Stroke{kind=1,scan=scan,flags=flags|2});
+    }
+    internal static Stroke[] Encode(string unit,bool keys,IntPtr layout,bool caps){
+        var seq=new List<Stroke>(4);
+        char c=unit[0];
+        if(c=='\n'||c=='\t')Pair(seq,(ushort)(c=='\n'?28:15),8);
+        else{
+            int vk=keys&&unit.Length==1?VkKeyScanExW(c,layout):-1;
+            int scan=vk>=0&&(vk&0x600)==0?(int)MapVirtualKeyExW((uint)(vk&255),0,layout):0;
+            bool shift=((vk&256)!=0)^(caps&&Char.IsLetter(c));
+            if(scan==0||scan>255){
+                foreach(char value in unit)Pair(seq,value,4);
+            }else{
+                if(shift)seq.Add(new Stroke{kind=1,scan=42,flags=8});
+                Pair(seq,(ushort)scan,8);
+                if(shift)seq.Add(new Stroke{kind=1,scan=42,flags=10});
+            }
+        }
+        return seq.ToArray();
+    }
+    static bool Modified(){
+        return GetAsyncKeyState(16)<0||GetAsyncKeyState(17)<0||GetAsyncKeyState(18)<0||GetAsyncKeyState(91)<0||GetAsyncKeyState(92)<0;
+    }
+    public static string Run(Target target,string text,TypeProfile profile,CancellationToken stop,Action<int> progress){
+        var clock=Stopwatch.StartNew();
+        while(Modified()||GetAsyncKeyState(80)<0){
+            if(stop.WaitHandle.WaitOne(12)||clock.ElapsedMilliseconds>5000)return "已停止";
+        }
+        return Play(text,profile,stop,target.Same,unit=>{
+            // Wait for the full stop chord before sending another character.
+            var held=Stopwatch.StartNew();
+            while(Modified()){
+                if(stop.WaitHandle.WaitOne(10)||!target.Same()||held.ElapsedMilliseconds>5000)return false;
+            }
+            var keys=Encode(unit,profile.keys,target.layout,target.caps);
+            return target.Same()&&!stop.IsCancellationRequested&&SendInput((uint)keys.Length,keys,40)==keys.Length;
+        },progress);
+    }
+    internal static string Play(string text,TypeProfile opt,CancellationToken stop,Func<bool> focused,Func<string,bool> emit,Action<int> progress){
+        var timer=Stopwatch.StartNew();double due=0,last=-100;
+        var random=new Random();
+        var it=StringInfo.GetTextElementEnumerator(text);
+        while(it.MoveNext()){
+            if(stop.IsCancellationRequested||!focused())return "已停止";
+            string unit=it.GetTextElement();
+            if(!emit(unit))return stop.IsCancellationRequested||!focused()?"已停止":"输入中断";
+            int n=it.ElementIndex+unit.Length;
+            if(timer.ElapsedMilliseconds-last>=50||n==text.Length){progress((int)(n*100L/text.Length));last=timer.ElapsedMilliseconds;}
+            if(n==text.Length)return "已完成";
+            double factor=opt.human?.68+.64*random.NextDouble():1;
+            if(opt.human&&"，。！？；,.!?;\n".IndexOf(unit[0])>=0)factor+=1.3;
+            due=Math.Max(due,timer.Elapsed.TotalMilliseconds-35)+60000.0/opt.speed*factor;
+            int wait=(int)(due-timer.Elapsed.TotalMilliseconds);
+            if(wait>0&&stop.WaitHandle.WaitOne(wait))return "已停止";
+        }
+        return "已完成";
+    }
+}

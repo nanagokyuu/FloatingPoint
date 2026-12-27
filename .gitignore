@@ -1,0 +1,11 @@
+﻿/dist/
+/tests/native/
+*.exe
+*.pdb
+*.log
+*.tmp
+*.bin.tmp
+.env*
+connection.bin
+node_modules/
+
