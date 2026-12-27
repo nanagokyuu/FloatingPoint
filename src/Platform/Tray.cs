@@ -6,7 +6,7 @@ using System.Windows;
 using System.Windows.Interop;
 using Forms = System.Windows.Forms;
 
-// Tray icon, the global Ctrl+Alt+Y shortcut, and "close = minimize to tray".
+// Tray icon, global shortcuts, and "close = minimize to tray".
 partial class WinHelper
 {
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint modifiers, uint vk);
@@ -27,21 +27,25 @@ partial class WinHelper
     {
         petHandle = handle;
         HwndSource.FromHwnd(handle).AddHook(HotkeyFilter);
-        hotkeyOn = RegisterHotKey(handle, HotkeyId, ShortcutModifiers, 'Y');   // Ctrl + Alt + Y, no auto-repeat
+        LoadShortcuts();hotkeyOn=BindShortcut(HotkeyId);
         System.Drawing.Icon icon;
         try { icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); }
         catch (Exception) { icon = System.Drawing.SystemIcons.Application; }
         var strip = new Forms.ContextMenuStrip{Renderer=new Forms.ToolStripProfessionalRenderer(new NeutralTray()),ShowImageMargin=false};
-        strip.Items.Add(hotkeyOn?"打开聊天    Ctrl+Alt+Y":"打开聊天（快捷键冲突）", null, (o, e) => Bring());
+        var chatItem=strip.Items.Add("打开聊天", null, (o, e) => Bring());
         strip.Items.Add("显示 / 隐藏浮点", null, (o, e) => TogglePet());
         Privacy.Protect(strip);SetupClips(strip);
-        voiceKeyOn=RegisterHotKey(handle,VoiceKey,ShortcutModifiers,'V');
-        strip.Items.Add(voiceKeyOn?"录音控制条    Ctrl+Alt+V":"录音控制条（快捷键冲突）",null,(o,e)=>ToggleVoiceBar());
+        voiceKeyOn=BindShortcut(VoiceKey);
+        var voiceItem=strip.Items.Add("录音控制条",null,(o,e)=>ToggleVoiceBar());
+        strip.Opening+=delegate{
+            chatItem.Text="打开聊天    "+ShortcutHint(HotkeyId);
+            voiceItem.Text="录音控制条    "+ShortcutHint(VoiceKey);
+        };
         strip.Items.Add(new Forms.ToolStripSeparator());
         strip.Items.Add("退出", null, (o, e) => ExitApp());
         trayIcon = new Forms.NotifyIcon { Icon = icon, Text = "浮点", ContextMenuStrip = strip, Visible = true };
         trayIcon.MouseClick += (o, e) => { if (e.Button == Forms.MouseButtons.Left) Bring(); };
-        if (!hotkeyOn) trayIcon.ShowBalloonTip(4000, "浮点", "Ctrl+Alt+Y 已被其他程序占用，可以点托盘图标打开聊天。", Forms.ToolTipIcon.Info);
+        if (!hotkeyOn&&chords[0]!=0) trayIcon.ShowBalloonTip(4000, "浮点", Shortcut(HotkeyId)+" 已被占用，可在其他 → 快捷键中修改。", Forms.ToolTipIcon.Info);
         var signal = wake;
         if (signal != null) {
             var t = new Thread(() => {

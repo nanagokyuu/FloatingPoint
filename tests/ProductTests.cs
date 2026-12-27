@@ -8,7 +8,14 @@ using System.Text;
 using System.Collections.Generic;
 using System.Web.Script.Serialization;
 
-partial class WinHelper {void RunProductTests(){Shutdown();}}
+partial class WinHelper {
+    void RunProductTests(){Shutdown();}
+    internal static bool ShortcutChecks(){
+        var keys=InitialChords();
+        return keys.Length==5&&ChordName(keys[0])=="Ctrl+Alt+Y"&&ChordName(keys[4])=="Ctrl+Alt+P"
+            &&ValidChord(0)&&ValidChord(0x775)&&!ValidChord(27)&&!ValidChord('Q')&&ChordName(0x775)=="Ctrl+Alt+Shift+F6";
+    }
+}
 class ProductTests {
     static void Check(bool pass,string label){if(!pass)throw new Exception(label);Console.WriteLine("OK "+label);}
     static async Task Test(string protocol,string path,string auth,string body,string response){
@@ -146,6 +153,7 @@ class ProductTests {
         System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
         var note=Connection.Handoff(new Endpoint{Protocol="Sub2API · Responses",Url="https://example.org/privatePath/v1?token=secret",Key="secret",Model="demo"},"failed");
         Check(note.Contains("example.org")&&!note.Contains("secret")&&!note.Contains("privatePath"),"redacted handoff");
+        Check(WinHelper.ShortcutChecks(),"shortcut defaults and validation");
         TestDiscovery();
         LmFirstRun();
         SetupTest();

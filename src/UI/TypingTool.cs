@@ -26,12 +26,12 @@ partial class WinHelper {
     void SyncTypeShortcut(){
 #if !FLOAT_TEST
         if(quitting||petHandle==IntPtr.Zero)return;
-        if(!typeBound)typeBound=RegisterHotKey(petHandle,TypeToggle,ShortcutModifiers,'P');
+        if(!typeBound)typeBound=BindShortcut(TypeToggle);
 #endif
         UpdateTypeStatus();
     }
     void UpdateTypeStatus(){
-        if(typeStatus!=null)typeStatus.Text=typeJob!=null?"Esc 停止":typeBound?"Ctrl + Alt + P":"快捷键占用";
+        if(typeStatus!=null)typeStatus.Text=typeJob!=null?"Esc 停止":ShortcutHint(TypeToggle);
     }
     bool TypeCommand(int id){
         if(id==TypeStop||id==ClipEscape&&typeJob!=null){
@@ -59,7 +59,8 @@ partial class WinHelper {
         UpdateTypeStatus();TypeHint("0%",false);
         string result="已停止";
         try{
-            result=await Task.Run(()=>ClipboardTyper.Run(target,text,profile,job.Token,n=>{
+            int trigger=chords[4]&255;
+            result=await Task.Run(()=>ClipboardTyper.Run(target,text,profile,job.Token,trigger,n=>{
                 if(!quitting)Dispatcher.BeginInvoke(new Action(()=>{
                     if(typeJob==job&&!quitting)TypeHint(n+"%",false);
                 }));

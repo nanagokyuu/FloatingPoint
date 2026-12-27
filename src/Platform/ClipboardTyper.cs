@@ -119,9 +119,9 @@ internal static class ClipboardTyper {
     static bool Modified(){
         return GetAsyncKeyState(16)<0||GetAsyncKeyState(17)<0||GetAsyncKeyState(18)<0||GetAsyncKeyState(91)<0||GetAsyncKeyState(92)<0;
     }
-    public static string Run(Target target,string text,TypeProfile profile,CancellationToken stop,Action<int> progress){
+    public static string Run(Target target,string text,TypeProfile profile,CancellationToken stop,int trigger,Action<int> progress){
         var clock=Stopwatch.StartNew();
-        while(Modified()||GetAsyncKeyState(80)<0){
+        while(Modified()||(trigger!=0&&GetAsyncKeyState(trigger)<0)){
             if(stop.WaitHandle.WaitOne(12)||clock.ElapsedMilliseconds>5000)return "已停止";
         }
         return Play(text,profile,stop,target.Same,unit=>{

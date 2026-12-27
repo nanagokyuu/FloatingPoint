@@ -55,7 +55,7 @@ partial class WinHelper {
         System.Windows.Automation.AutomationProperties.SetName(b,name);return b;
     }
     Border ChatMenuItem(){
-        return ToolboxItem("聊天","M4,2 H14 Q17,2 17,5 V10 Q17,13 14,13 H8 L3,16 V13 Q1,12.5 1,10 V5 Q1,2 4,2 Z M5,6 H13 M5,9 H10","Ctrl+Alt+Y",Bring);
+        return ToolboxItem("聊天","M4,2 H14 Q17,2 17,5 V10 Q17,13 14,13 H8 L3,16 V13 Q1,12.5 1,10 V5 Q1,2 4,2 Z M5,6 H13 M5,9 H10",ShortcutHint(HotkeyId),Bring);
     }
     void Menu(){
         StopPlayback();
@@ -74,9 +74,9 @@ partial class WinHelper {
         var root=ToolboxPage("工具");
         root.Children.Add(ChatMenuItem());
         root.Children.Add(ToolboxItem("录音","M1,7 V11 M5,3 V15 M9,1 V17 M13,4 V14 M17,7 V11","›",ToolRecordings));
-        root.Children.Add(ToolboxItem("模拟打字","M3,3 H15 Q17,3 17,5 V13 Q17,15 15,15 H3 Q1,15 1,13 V5 Q1,3 3,3 Z M4,7 h.2 M7,7 h.2 M10,7 h.2 M13,7 h.2 M5,11 H13","Ctrl+Alt+P",TypingPage));
-        root.Children.Add(ToolboxItem("手动截图",paths["capture"],"Ctrl+Alt+J",()=>{HidePanel();ClipCommand(ClipRedraw);}));
-        root.Children.Add(ToolboxItem("居中框选","M2,3 H16 V15 H2 Z M9,1 V6 M9,12 V17 M0,9 H5 M13,9 H18","Ctrl+Alt+K",()=>{HidePanel();ClipCommand(ClipNow);}));
+        root.Children.Add(ToolboxItem("模拟打字","M3,3 H15 Q17,3 17,5 V13 Q17,15 15,15 H3 Q1,15 1,13 V5 Q1,3 3,3 Z M4,7 h.2 M7,7 h.2 M10,7 h.2 M13,7 h.2 M5,11 H13",ShortcutHint(TypeToggle),TypingPage));
+        root.Children.Add(ToolboxItem("手动截图",paths["capture"],ShortcutHint(ClipRedraw),()=>{HidePanel();ClipCommand(ClipRedraw);}));
+        root.Children.Add(ToolboxItem("居中框选","M2,3 H16 V15 H2 Z M9,1 V6 M9,12 V17 M0,9 H5 M13,9 H18",ShortcutHint(ClipNow),()=>{HidePanel();ClipCommand(ClipNow);}));
         ShowMenuPage(root);
     }
     void AppearancePage(){

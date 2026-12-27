@@ -376,7 +376,7 @@ partial class WinHelper {
     }
     void ClipTip(){
         if(clipButton==null)return;
-        clipButton.ToolTip="手动截图 · Ctrl+Alt+J\n居中框选 · Ctrl+Alt+K";
+        clipButton.ToolTip="手动截图 · "+ShortcutHint(ClipRedraw)+"\n居中框选 · "+ShortcutHint(ClipNow);
     }
     Border MakeClipButton(){
         clipButton=IconButton("capture","手动截图",()=>ClipCommand(ClipRedraw));
@@ -386,12 +386,16 @@ partial class WinHelper {
     }
     void SetupClips(Forms.ContextMenuStrip strip){
         var submenu=new Forms.ToolStripMenuItem("截图");
-        clipKeys[0]=RegisterHotKey(petHandle,ClipNow,ShortcutModifiers,'K');
-        clipKeys[1]=RegisterHotKey(petHandle,ClipRedraw,ShortcutModifiers,'J');
-        submenu.DropDownItems.Add(clipKeys[1]?"手动截图    Ctrl+Alt+J":"手动截图（快捷键冲突）",null,
+        clipKeys[0]=BindShortcut(ClipNow);
+        clipKeys[1]=BindShortcut(ClipRedraw);
+        var item1=submenu.DropDownItems.Add("手动截图",null,
             (o,e)=>Dispatcher.BeginInvoke(new Action(()=>ClipCommand(ClipRedraw)),DispatcherPriority.Background));
-        submenu.DropDownItems.Add(clipKeys[0]?"居中框选    Ctrl+Alt+K":"居中框选（快捷键冲突）",null,
+        var item0=submenu.DropDownItems.Add("居中框选",null,
             (o,e)=>Dispatcher.BeginInvoke(new Action(()=>ClipCommand(ClipNow)),DispatcherPriority.Background));
+        submenu.DropDownOpening+=delegate{
+            item1.Text="手动截图    "+ShortcutHint(ClipRedraw);
+            item0.Text="居中框选    "+ShortcutHint(ClipNow);
+        };
         Privacy.Protect(submenu.DropDown);strip.Items.Add(submenu);
     }
     void CleanupClips(){

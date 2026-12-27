@@ -26,7 +26,7 @@ partial class WinHelper {
     void PageHeader(DockPanel root){
         var handle=HeaderLine();
         var line=new DockPanel();
-        Add(line,IconButton("close","收起 · Ctrl+Alt+Y",CloseChat),Dock.Right);
+        chatDismiss=IconButton("close","收起 · "+Shortcut(HotkeyId),CloseChat);Add(line,chatDismiss,Dock.Right);
         Add(line,MakeClipButton(),Dock.Right);
         Add(line,IconButton("audio","录音列表",VoicePage),Dock.Right);
         newChatButton=IconButton("new","新会话",NewSession,true);
