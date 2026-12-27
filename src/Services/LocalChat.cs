@@ -129,7 +129,10 @@ sealed class LocalChat
         var json = new JavaScriptSerializer{MaxJsonLength=80*1024*1024};
         int budget=44*1024*1024;
         for(int i=prompt.Count-1;i>=0;i--){
-            budget-=json.Serialize(prompt[i]).Length;
+            var msg=prompt[i] as ChatMessage;
+            budget-=msg==null?json.Serialize(prompt[i]).Length:json.Serialize(msg.content).Length+64;
+            var withPhotos=msg as ChatImageMessage;
+            if(withPhotos!=null)foreach(var image in withPhotos.images)budget-=image.Length+128;
             if(budget>=0)continue;
             if(i==prompt.Count-1)throw new ApplicationException("图片过大，请分开发送。");
             int remove=(i/2+1)*2;
@@ -137,7 +140,8 @@ sealed class LocalChat
         }
         var watch=System.Diagnostics.Stopwatch.StartNew();
         var endpoint=Endpoint.Active;
-        var result=await endpoint.Send(instruction,prompt,windowK,effort,x=>{Count(null,x);append(x);},token);
+        var result=await endpoint.Send(instruction,prompt,windowK,effort,x=>{Count(null,x);append(x);},token,
+            extraction?(Action<string>)null:t=>Count(t,null),extraction?CodeCheck.Schema():null);
         EvalSeconds=watch.Elapsed.TotalSeconds;
         InputCount=endpoint.Input;GeneratedCount=endpoint.Output;
         return result;

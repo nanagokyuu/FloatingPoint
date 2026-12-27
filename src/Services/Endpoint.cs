@@ -45,17 +45,21 @@ sealed partial class Endpoint {
     }
     [ScriptIgnore] public int Input {get;private set;}
     [ScriptIgnore] public int Output {get;private set;}
-    public async Task<string> Send(string system,List<object> history,int k,string effort,Action<string> emit,CancellationToken token){
+    readonly HashSet<string> unsupported=new HashSet<string>();
+    public async Task<string> Send(string system,List<object> history,int k,string effort,Action<string> emit,CancellationToken token,Action<string> onThought=null,object schema=null){
         var json=new JavaScriptSerializer{MaxJsonLength=80000000};
         bool gem=Protocol=="Gemini",ant=Protocol=="Anthropic",oll=Protocol=="Ollama";
         bool vision=false;var messages=new List<object>();
         if(!gem&&!ant&&!Responses)messages.Add(new{role="system",content=system});
         foreach(var raw in history){
-            if(oll){messages.Add(raw);continue;}
-            var row=json.DeserializeObject(json.Serialize(raw));
-            string role=(string)Get(row,"role"),text=(string)Get(row,"content");
+            var typed=raw as ChatMessage;
+            var row=typed==null?json.DeserializeObject(json.Serialize(raw)):null;
+            string role=typed==null?(string)Get(row,"role"):typed.role;
+            string text=typed==null?(string)Get(row,"content"):typed.content;
+            var photo=typed as ChatImageMessage;
+            var imgs=photo==null?Get(row,"images") as object[]:photo.images;
+            if(oll){vision|=imgs!=null&&imgs.Length>0;messages.Add(raw);continue;}
             var parts=new List<object>();
-            var imgs=Get(row,"images") as object[];
             if(imgs!=null&&imgs.Length>0)vision=true;
             if(imgs!=null)foreach(string data in imgs){
                 string mime=data.StartsWith("/9j/")?"image/jpeg":"image/png";
@@ -75,7 +79,7 @@ sealed partial class Endpoint {
         }
         var body=new Map{{"model",Model},{"messages",messages},{"stream",true}};
         if(gem)body=new Map{{"system_instruction",new{parts=new[]{new{text=system}}}},{"contents",messages}};
-        if(ant){body["system"]=system;body["max_tokens"]=4096;}
+        if(ant){body["system"]=system;body["max_tokens"]=Model.StartsWith("claude-3-",StringComparison.OrdinalIgnoreCase)?4096:8192;}
         if(oll){body["options"]=new{num_ctx=k*1024};body["think"]=effort=="on";}
         if(Responses){
             body=new Map{{"model",Model},{"input",messages},{"instructions",system},{"stream",true},{"store",false}};
@@ -88,10 +92,19 @@ sealed partial class Endpoint {
             else if(Model.StartsWith("gpt-5.",StringComparison.OrdinalIgnoreCase)&&!Model.Contains("pro"))body["reasoning_effort"]="none";
         }
         Input=Output=0;
+        bool chat=!gem&&!ant&&!oll&&!Responses;
+        if(schema!=null){
+            if(oll)body["format"]=schema;
+            if(gem)body["generationConfig"]=new{responseMimeType="application/json"};
+            if(chat)body["response_format"]=new{type="json_object"};
+        }
+        if(chat)body["stream_options"]=new{include_usage=true};
+        lock(unsupported)foreach(var field in unsupported)body.Remove(field);
+        // Retry only explicit unsupported parameters, before any stream data.
+        while(true){
         using(var req=new HttpRequestMessage(HttpMethod.Post,Address())){
             Authenticate(req);
             var encoded=json.Serialize(body);
-            if(oll)vision=encoded.Contains("\"images\":[");
             req.Content=new StringContent(encoded,Encoding.UTF8,"application/json");
             req.Headers.ExpectContinue=false;
             if(!oll)req.Headers.Accept.ParseAdd("text/event-stream");
@@ -104,7 +117,19 @@ sealed partial class Endpoint {
                         var brief=new char[4096];
                         try{detail=new string(brief,0,await reader.ReadAsync(brief,0,brief.Length));}catch(IOException){}
                     }
-                    throw Failure((int)res.StatusCode,detail,vision);
+                    int status=(int)res.StatusCode;
+                    string rejected=null;
+                    if(status==400||status==422){
+                        foreach(string field in new[]{"stream_options","response_format","generationConfig","format"})
+                            if(body.ContainsKey(field)&&(detail.IndexOf(field,StringComparison.OrdinalIgnoreCase)>=0||
+                               (field=="stream_options"&&detail.Contains("include_usage"))||
+                               (field=="generationConfig"&&detail.Contains("responseMimeType")))){
+                                rejected=field;break;
+                            }
+                    }
+                    if(rejected==null)throw Failure(status,detail,vision);
+                    body.Remove(rejected);lock(unsupported)unsupported.Add(rejected);
+                    continue;
                 }
                 var answer=new StringBuilder();
                 using(var stream=await res.Content.ReadAsStreamAsync())
@@ -124,7 +149,12 @@ sealed partial class Endpoint {
                         var usage=Get(row,"response","usage")??Get(row,"usage")??Get(row,"message","usage")??Get(row,"usageMetadata")??row;
                         Input=Convert.ToInt32(Get(usage,"prompt_tokens")??Get(usage,"input_tokens")??Get(usage,"promptTokenCount")??Get(usage,"prompt_eval_count")??Input);
                         Output=Convert.ToInt32(Get(usage,"completion_tokens")??Get(usage,"output_tokens")??Get(usage,"candidatesTokenCount")??Get(usage,"eval_count")??Output);
-                        string piece="";
+                        string piece="",thought=null;
+                        if(kind=="response.reasoning_summary_text.delta")thought=Get(row,"delta") as string;
+                        else if(ant)thought=Get(row,"delta","thinking") as string;
+                        else if(oll)thought=Get(row,"message","thinking") as string;
+                        else if(!gem&&!Responses)thought=(Get(row,"choices","0","delta","reasoning_content")??Get(row,"choices","0","delta","reasoning")) as string;
+                        if(!String.IsNullOrEmpty(thought)&&onThought!=null)onThought(thought);
                         if(Responses){
                             if(kind=="response.output_text.delta"||kind=="response.refusal.delta")piece=Get(row,"delta") as string;
                             else if(answer.Length==0&&(kind=="response.completed"||Get(row,"output")!=null)){
@@ -136,7 +166,11 @@ sealed partial class Endpoint {
                             }
                         }else if(gem){
                             var blocks=Get(row,"candidates","0","content","parts") as object[];
-                            if(blocks!=null)foreach(var part in blocks)if(!Object.Equals(Get(part,"thought"),true))piece+=Get(part,"text") as string;
+                            if(blocks!=null)foreach(var part in blocks){
+                                var fragment=Get(part,"text") as string;
+                                if(!Object.Equals(Get(part,"thought"),true))piece+=fragment;
+                                else if(!String.IsNullOrEmpty(fragment)&&onThought!=null)onThought(fragment);
+                            }
                         }else if(ant)piece=Get(row,"delta","text") as string;
                         else if(oll)piece=Get(row,"message","content") as string;
                         else piece=(Get(row,"choices","0","delta","content")??Get(row,"choices","0","message","content")) as string;
@@ -148,6 +182,7 @@ sealed partial class Endpoint {
                 token.ThrowIfCancellationRequested();
                 if(answer.Length==0)throw new ApplicationException("没有收到正文，请核对模型与协议。");
                 return answer.ToString();
+            }
             }
         }
     }

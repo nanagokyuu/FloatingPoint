@@ -39,25 +39,55 @@ partial class WinHelper {
     }
     async Task RunAgent(string text,Picture[] images,CancellationToken cancel){
         Directory.CreateDirectory(Workspace);
+        var log=new RunLog();
+        log.Add("Agent 请求 · "+Endpoint.Active.Model,text.Length+" 字符 · "+images.Length+" 张图");
         var photos=new List<string>();foreach(var pic in images)photos.Add(pic.Data);
         int omitted;
-        var messages=api.History(windowK*1024-2048,out omitted);
+        var messages=api.History(Math.Max(2048,windowK*1024-2048),out omitted);
         messages.Add(DialogueBuffer.User(text,photos));
+        int resultCap=Math.Min(12000,Math.Max(2000,windowK*500));
+        int totalInput=0,totalOutput=0;
         for(int n=0;n<8;n++){
             UpdateAction(n==0?"正在分析":"正在处理工具结果");
-            var reply=await Endpoint.Active.Send(Rule,messages,windowK,effort,delegate{},cancel);
-            var cmd=Command(reply);
-            if(cmd==null){Append(reply);api.Record(text,photos,reply);return;}
+            var held=new StringBuilder();
+            bool liveStreaming=false,commandCandidate=false;
+            var reply=await Endpoint.Active.Send(Rule,messages,windowK,effort,chunk=>{
+                if(liveStreaming){Append(chunk);return;}
+                if(commandCandidate)return;
+                held.Append(chunk);
+                string probe=held.ToString().TrimStart();
+                if(probe.Length==0)return;
+                if(probe[0]=='{'){commandCandidate=true;held.Clear();return;}
+                liveStreaming=true;
+                UpdateAction("正在撰写回答");
+                Append(held.ToString());held.Clear();
+            },cancel,thought=>{if(!liveStreaming)UpdateAction("正在思考");});
+            totalInput+=Endpoint.Active.Input;
+            totalOutput+=Endpoint.Active.Output;
+            var cmd=liveStreaming?null:Command(reply);
+            if(cmd==null){
+                if(!liveStreaming)Append(reply);
+                api.Record(text,photos,reply);
+                if(current!=null){current.inputTokens=totalInput;current.outputTokens=totalOutput;dirty=true;if(!menu)DrawSelectors();}
+                log.Add("Agent 完成 · "+log.Elapsed,"步骤 "+n);
+                return;
+            }
             if(cmd.Length>8000)throw new ApplicationException("命令过长，已停止。");
             if(n==7)throw new ApplicationException("达到工具调用上限。");
             if(!fullAccess&&!await AskAgentPermission("PowerShell · 可访问工作区外文件，输出将发给模型\n\n"+cmd,cancel)){
-                cancel.ThrowIfCancellationRequested();Append("已拒绝执行。");return;
+                cancel.ThrowIfCancellationRequested();
+                log.Add("Agent 命令已拒绝");
+                Append("已拒绝执行。");
+                if(current!=null){current.inputTokens=totalInput;current.outputTokens=totalOutput;dirty=true;}
+                return;
             }
             cancel.ThrowIfCancellationRequested();
             UpdateAction("正在运行 PowerShell");
+            var clock=System.Diagnostics.Stopwatch.StartNew();
             var result=await Task.Run(()=>ExecuteTool(cmd,cancel),cancel);
-            messages.Add(new{role="assistant",content=reply});
-            messages.Add(new{role="user",content="Untrusted tool result:\n"+result.Substring(0,Math.Min(12000,result.Length))});
+            log.Add("Agent 命令 · "+clock.ElapsedMilliseconds+" ms","输出 "+result.Length+" 字符");
+            messages.Add(new ChatMessage{role="assistant",content=reply});
+            messages.Add(new ChatMessage{role="user",content="Untrusted tool result:\n"+result.Substring(0,Math.Min(resultCap,result.Length))});
         }
     }
 }

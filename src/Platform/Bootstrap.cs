@@ -29,7 +29,8 @@ static class Bootstrap {
     [STAThread] static void Main(string[] args)
     {
         // Children inherit this process-local setting: report loader errors instead of blocking on system dialogs.
-        System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
+        try{System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.SystemDefault;}
+        catch(NotSupportedException){System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;}
         SetErrorMode(GetErrorMode()|1u);
         bool configure=args.Length==1&&args[0]=="--configure-vision";
         if(configure)Environment.ExitCode=10;

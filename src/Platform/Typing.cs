@@ -56,11 +56,10 @@ sealed class KeyHook
         lock (gate) {
             active = true;
             if (thread != 0) return true;
-            bool ok = false;
-            var ready = new ManualResetEvent(false);
-            var t = new Thread(() => Run(ready, ref ok)) { IsBackground = true, Name = "WinHelperKeys" };
+            var ready = new System.Threading.Tasks.TaskCompletionSource<bool>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+            var t = new Thread(() => Run(ready)) { IsBackground = true, Name = "WinHelperKeys" };
             t.Start();
-            ready.WaitOne(3000);
+            bool ok = ready.Task.Wait(3000) && ready.Task.Result;
             if (!ok) active = false;
             return ok;
         }
@@ -73,14 +72,14 @@ sealed class KeyHook
         lock (gate) { if (thread != 0) PostThreadMessage(thread, Check, IntPtr.Zero, IntPtr.Zero); }
     }
 
-    void Run(ManualResetEvent ready, ref bool ok)
+    void Run(System.Threading.Tasks.TaskCompletionSource<bool> ready)
     {
         var module = GetModuleHandle(null);
         keyHook = SetWindowsHookEx(13, keyProc, module, 0);
         mouseHook = SetWindowsHookEx(14, mouseProc, module, 0);
-        ok = keyHook != IntPtr.Zero && mouseHook != IntPtr.Zero;
+        bool ok = keyHook != IntPtr.Zero && mouseHook != IntPtr.Zero;
         if (ok) thread = GetCurrentThreadId();
-        ready.Set();
+        ready.TrySetResult(ok);
         if (ok) {
             Msg m;
             while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {

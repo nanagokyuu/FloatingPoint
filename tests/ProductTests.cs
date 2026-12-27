@@ -9,7 +9,29 @@ using System.Collections.Generic;
 using System.Web.Script.Serialization;
 
 partial class WinHelper {
-    void RunProductTests(){Shutdown();}
+    async void RunProductTests(){
+        int status=1;
+        try{
+            Directory.CreateDirectory(folder);
+            var h=new System.Windows.Interop.WindowInteropHelper(panel).EnsureHandle();
+            FloatWindow.Scale=System.Windows.Interop.HwndSource.FromHwnd(h).CompositionTarget.TransformToDevice.M11;
+            pet.Left=pet.Top=-11000;pet.Width=pet.Height=24;dot=DesktopMark();pet.Content=dot;pet.Show();
+            BuildInput();ApplyColors();Chat();
+            for(int i=0;i<120&&!webReady&&webFailure==null;i++)await Task.Delay(100);
+            if(!webReady)throw new Exception("WebView "+webFailure);
+            AddMessage("test",true);
+            Append("first");Append("-second");await Task.Delay(115);Append("-third");
+            await Task.Delay(180);
+            string reply=await pane.Inspect("document.querySelector('article:last-of-type').innerText");
+            if(!reply.Contains("first-second-third")||messages.Children.Count!=0)throw new Exception("delta "+reply);
+            Append("-tail");FinishStream(true);await Task.Delay(160);
+            if(!(await pane.Inspect("document.body.innerText")).Contains("first-second-third-tail"))throw new Exception("final update");
+            Fallback("test");
+            if(messages.Children.Count!=2)throw new Exception("fallback");
+            Console.WriteLine("OK WebView2 live chunks, final tail and fallback");status=0;
+        }catch(Exception e){Console.WriteLine(e);}
+        finally{quitting=true;if(pane!=null)pane.Dispose();Shutdown(status);}
+    }
     internal static bool ShortcutChecks(){
         var keys=InitialChords();
         return keys.Length==5&&ChordName(keys[0])=="Ctrl+Alt+Y"&&ChordName(keys[4])=="Ctrl+Alt+P"
@@ -18,14 +40,15 @@ partial class WinHelper {
 }
 class ProductTests {
     static void Check(bool pass,string label){if(!pass)throw new Exception(label);Console.WriteLine("OK "+label);}
-    static async Task Test(string protocol,string path,string auth,string body,string response){
+    static async Task Test(string protocol,string path,string auth,string body,string response,string expectedThought=null,int expectedInput=0,int expectedOutput=0){
+        var thought=new System.Text.StringBuilder();
         var server=new TcpListener(IPAddress.Loopback,0);
         server.Start();
         try{
             var e=new Endpoint{Model="demo",Key="dummy",Protocol=protocol,Url="http://"+server.LocalEndpoint};
             var token=new CancellationTokenSource(10000).Token;
             string png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
-            var client=e.Send("test",new List<object>{DialogueBuffer.User("ping",new List<string>{png,png})},16,"off",delegate{},token);
+            var client=e.Send("test",new List<object>{DialogueBuffer.User("ping",new List<string>{png,png})},16,"off",delegate{},token,t=>thought.Append(t));
             using(var socket=await server.AcceptTcpClientAsync()){
                 var stream=socket.GetStream();
                 var reader=new StreamReader(stream);
@@ -45,7 +68,83 @@ class ProductTests {
                 stream.Write(bytes,0,bytes.Length);
             }
             Check(await client=="OK",protocol+" output");
+            if(expectedThought!=null)Check(thought.ToString()==expectedThought,protocol+" thinking");
+            if(expectedInput>0)Check(e.Input==expectedInput&&e.Output==expectedOutput,protocol+" usage");
         }finally{server.Stop();}
+    }
+    static async Task TestStreamOptionsFallback(){
+        var server=new TcpListener(IPAddress.Loopback,0);
+        server.Start();
+        try{
+            var e=new Endpoint{Model="legacy-proxy",Key="dummy",Protocol="OpenAI",Url="http://"+server.LocalEndpoint};
+            var token=new CancellationTokenSource(10000).Token;
+            var client=e.Send("test",new List<object>{DialogueBuffer.User("ping",null)},16,"off",delegate{},token);
+            int seen=0;
+            for(int i=0;i<2;i++){
+                using(var socket=await server.AcceptTcpClientAsync()){
+                    var stream=socket.GetStream();
+                    var reader=new StreamReader(stream);
+                    string line;int len=0;
+                    while(!String.IsNullOrEmpty(line=await reader.ReadLineAsync()))
+                        if(line.StartsWith("Content-Length:"))len=int.Parse(line.Split(':')[1]);
+                    var cont=Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n");stream.Write(cont,0,cont.Length);
+                    var data=new char[len];reader.ReadBlock(data,0,len);
+                    string payload=new string(data);
+                    seen++;
+                    if(i==0){
+                        Check(payload.Contains("stream_options"),"stream_options first try");
+                        var err=Encoding.ASCII.GetBytes("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n{\"error\":{\"message\":\"unknown field stream_options\"}}");
+                        stream.Write(err,0,err.Length);
+                    }else{
+                        Check(!payload.Contains("stream_options"),"stream_options fallback");
+                        var ok=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]\n");
+                        stream.Write(ok,0,ok.Length);
+                    }
+                }
+            }
+            Check(seen==2&&await client=="OK","stream_options retry succeeded");
+        }finally{server.Stop();}
+    }
+    static void TestCodeCheckAndStore(){
+        string problem="样例输入\n1 2\n样例输出\n3\n";
+        string fenced="```json\n{\"samples\":[{\"input\":[\"1 2\"],\"output\":[\"3\"]}]}\n```";
+        var plan=CodeCheck.Samples(problem,"python",fenced);
+        Check(plan!=null&&plan.tests.Length==1&&plan.tests[0][0]=="1 2"&&plan.tests[0][1]=="3","CodeCheck fenced JSON samples");
+        var fake=CodeCheck.Samples(problem,"python","{\"samples\":[{\"input\":[\"9 9\"],\"output\":[\"18\"]}]}");
+        Check(fake==null,"CodeCheck rejects fabricated samples");
+
+        Check(WinHelper.Command("ordinary text")==null,"plain reply");
+        Check(WinHelper.Command("```json\n{\"powershell\":\"Get-Date\"}\n```")==null,"Agent does not run code examples");
+
+        // ConversationStore index + delete test
+        var store=new ConversationStore(Path.Combine(Endpoint.Root,"conv-test"));
+        var c=new WinHelper.Conversation{id=Guid.NewGuid().ToString(),title="测试会话",model="chat",windowK=16,time=DateTime.UtcNow};
+        c.rows.Add(new WinHelper.Imported{mine=true,text="你好世界"});
+        store.Save(c);
+        int failed;
+        var list=store.ListSummaries(out failed);
+        Check(failed==0&&list.Count==1&&list[0].title=="测试会话"&&list[0].search.Contains("你好世界"),"ConversationStore index");
+        c.rows.Add(new WinHelper.Imported{text=new string('X',5000)+"尾部查找"});
+        store.Save(c);
+        File.WriteAllText(Path.ChangeExtension(store.FileFor(c.id),".summary"),"broken");
+        Check(store.ListSummaries(out failed)[0].search.Contains("尾部查找"),"rebuild index and search long text");
+        Check(store.Delete(c.id),"ConversationStore delete");
+        Check(store.ListSummaries(out failed).Count==0,"ConversationStore empty after delete");
+
+        // Picture.FromEncoded without re-encoding
+        const string png1x1="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        var pic=Picture.FromEncoded(png1x1);
+        Check(pic.Data==png1x1&&pic.Mime=="image/png"&&pic.Preview.PixelWidth==1,"Picture.FromEncoded lossless");
+
+        // GenerationMeter thinking state transition
+        var meter=new GenerationMeter(true);
+        meter.Observe("thinking step",true);
+        string detail;
+        string s1=meter.Status(null,0,0,out detail);
+        Check(s1.Contains("思考中")&&detail.Contains("思考"),"GenerationMeter thinking state");
+        meter.Observe("final answer",false);
+        string s2=meter.Status(null,0,0,out detail);
+        Check(s2.Contains("回答中"),"GenerationMeter answer state");
     }
     static async Task Listing(string protocol,string suffix,string path,string header,string reply,int status=200){
         var server=new TcpListener(IPAddress.Loopback,0);server.Start();
@@ -148,12 +247,41 @@ class ProductTests {
         server.Stop();worker.Wait();
         Endpoint.Active=null;
         Check(Connection.Start()&&Endpoint.Active.Key=="dummy-test-key","encrypted settings reload");
+        var first=Endpoint.Active;
+        var second=new Endpoint{Protocol="Ollama",Url="http://127.0.0.1:11434/api",Model="second"};
+        Connection.Save(second,true);Endpoint.Active=second;
+        Check(Connection.Start()&&Endpoint.Active.Model=="second","profile persistence");
+        foreach(var entry in Connection.Others){Connection.Choose(entry,false);break;}
+        Check(Endpoint.Active.Key==first.Key,"switch back to original profile");
+        foreach(var entry in Connection.Others){Connection.Choose(entry,true);break;}
+        Check(!new List<Endpoint>(Connection.Others).Contains(second)&&new List<Endpoint>(Connection.Others).Count==0,"remove inactive profile");
+    }
+    static void AudioTest(){
+        string path=Path.Combine(Endpoint.Root,"audio.wav");
+        using(var capture=new VoiceCapture())capture.TestAudio(path);
+        var bytes=File.ReadAllBytes(path);
+        Check(bytes.Length>=32044&&bytes.Length<=32128&&BitConverter.ToInt16(bytes,bytes.Length-2)>16000,"streamed WAV and stereo 24-bit resampling");
     }
     [STAThread] static void Main(){
+        ChatLibraries.Init();
         System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
         var note=Connection.Handoff(new Endpoint{Protocol="Sub2API · Responses",Url="https://example.org/privatePath/v1?token=secret",Key="secret",Model="demo"},"failed");
         Check(note.Contains("example.org")&&!note.Contains("secret")&&!note.Contains("privatePath"),"redacted handoff");
         Check(WinHelper.ShortcutChecks(),"shortcut defaults and validation");
+        TestCodeCheckAndStore();
+        TestStreamOptionsFallback().GetAwaiter().GetResult();
+        Test("OpenAI","/v1/chat/completions","authorization: bearer dummy","image_url",
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"plan\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: {\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":5}}\n\ndata: [DONE]",
+            "plan",12,5).GetAwaiter().GetResult();
+        Test("Anthropic","/v1/messages","x-api-key: dummy","media_type",
+            "data: {\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"ponder\"}}\n\ndata: {\"delta\":{\"type\":\"text_delta\",\"text\":\"OK\"}}",
+            "ponder").GetAwaiter().GetResult();
+        Test("Gemini","/v1beta/models/demo:streamGenerateContent?alt=sse","x-goog-api-key: dummy","inline_data",
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"idea\",\"thought\":true},{\"text\":\"OK\"}]}}]}",
+            "idea").GetAwaiter().GetResult();
+        Test("Ollama","/api/chat","authorization: bearer dummy","\"think\":false",
+            "{\"message\":{\"thinking\":\"hmm\",\"content\":\"OK\"},\"done\":true}",
+            "hmm").GetAwaiter().GetResult();
         TestDiscovery();
         LmFirstRun();
         SetupTest();
@@ -213,8 +341,16 @@ class ProductTests {
         Directory.CreateDirectory(Path.Combine(Endpoint.Root,"Workspace"));
         var result=WinHelper.ExecuteTool(cmd,CancellationToken.None);
         Check(result.Contains("579"),"PowerShell "+result);
+        if(Environment.GetEnvironmentVariable("FLOAT_TEST_COMPILER")=="1"){
+            var plan=new CodeCheck.Plan{lang="python",tests=new[]{new[]{"4","12"}}};
+            var run=LocalCompiler.Check(plan,"print(int(input())*3)",CancellationToken.None,new RunLog(),delegate{}).GetAwaiter().GetResult();
+            Check(!run.skip&&run.error==null&&run.results[0].Trim()=="12","low integrity Python sample");
+        }
 
         var b=new DialogueBuffer();b.Commit("hello",new List<string>(),"hi");int skip;
         Check(b.Select(1024,out skip).Count==2,"history");
+        if(Environment.GetEnvironmentVariable("FLOAT_TEST_WEB")=="1"){
+            AudioTest();Environment.ExitCode=new WinHelper().Run();
+        }
     }
 }
