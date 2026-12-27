@@ -1,5 +1,9 @@
 ﻿# 浮点 · FloatingPoint
 
+[给另一台电脑的 Agent 安装与验收说明](AGENT-SETUP.md) · 配置页可点「复制给 Agent」，无需附上密钥。
+
+配置页的「测试识图」用随机数字图验证当前连接。普通聊天和 Agent 均可发送图片。只发送图片时会补上“请描述所附图片。”。云端测试可能计费。
+
 Windows x64 桌面悬浮助手。双击浮点聊天，右键打开工具。支持截图、系统录音、文件和图片、Markdown 与公式、会话历史、模拟输入，以及可选的本机代码验证。
 
 [下载安装包](https://github.com/w2697134/FloatingPoint/releases/latest/download/FloatingPoint-Setup.exe) · [免安装 ZIP](https://github.com/w2697134/FloatingPoint/releases/latest/download/FloatingPoint-win-x64.zip)
@@ -14,6 +18,8 @@ Windows x64 桌面悬浮助手。双击浮点聊天，右键打开工具。支�
 | --- | --- | --- |
 | OpenAI Chat Completions | https://api.openai.com/v1 | 使用账户可用的模型名 |
 | DeepSeek，选 OpenAI | https://api.deepseek.com/v1 | 使用服务商模型名 |
+| OpenAI Responses | https://api.openai.com/v1 | 支持图片的模型 |
+| Sub2API · Responses / Chat Completions | 网关 API 地址，可带 /v1 | 使用分组允许的模型 |
 | Anthropic Messages | https://api.anthropic.com/v1 | 使用 Claude 模型 ID |
 | Gemini 原生 | https://generativelanguage.googleapis.com/v1beta | 不含 models/ 前缀 |
 | LM Studio | http://127.0.0.1:1234/v1 | 开启本地服务后选择模型 |

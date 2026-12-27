@@ -17,7 +17,8 @@ class ProductTests {
         try{
             var e=new Endpoint{Model="demo",Key="dummy",Protocol=protocol,Url="http://"+server.LocalEndpoint};
             var token=new CancellationTokenSource(10000).Token;
-            var client=e.Send("test",new List<object>{DialogueBuffer.User("ping",new List<string>{"AAAA"})},16,"off",delegate{},token);
+            string png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+            var client=e.Send("test",new List<object>{DialogueBuffer.User("ping",new List<string>{png,png})},16,"off",delegate{},token);
             using(var socket=await server.AcceptTcpClientAsync()){
                 var stream=socket.GetStream();
                 var reader=new StreamReader(stream);
@@ -30,6 +31,9 @@ class ProductTests {
                 var cont=Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n");stream.Write(cont,0,cont.Length);
                 var data=new char[len];reader.ReadBlock(data,0,len);
                 Check(headers.Contains("POST "+path+" ")&&headers.ToLowerInvariant().Contains(auth)&&new string(data).Contains(body),protocol+" protocol");
+                string wire=new string(data);
+                Check(wire.Split(new[]{png},StringSplitOptions.None).Length==3,protocol+" two PNG payloads");
+                if(protocol.Contains("Responses"))Check(wire.Contains("\"input_image\"")&&wire.Contains("\"image_url\":\"data:image/png;base64,")&&!wire.Contains("\"messages\""),"Responses image shape");
                 var bytes=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"+response+"\n");
                 stream.Write(bytes,0,bytes.Length);
             }
@@ -119,6 +123,7 @@ class ProductTests {
                 var models=(System.Windows.Forms.ComboBox)f.Controls["model"];
                 if(protocol.Text=="OpenAI")return;
                 if(Environment.GetEnvironmentVariable("FLOAT_TEST_OLLAMA")=="1"&&models.Items.Count==0)return;
+                Check(f.Controls["handoff"].Visible,"copy setup instructions");
                 Check(protocol.Text=="Ollama"&&f.Controls["scan"].Visible,"first screen shows Ollama detection");
                 if(Environment.GetEnvironmentVariable("FLOAT_TEST_OLLAMA")=="1")
                     Check(models.Items.Count>0&&models.Text.Length>0,"first screen auto-selected "+models.Text+" of "+models.Items.Count);
@@ -139,12 +144,27 @@ class ProductTests {
     }
     [STAThread] static void Main(){
         System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
+        var note=Connection.Handoff(new Endpoint{Protocol="Sub2API · Responses",Url="https://example.org/privatePath/v1?token=secret",Key="secret",Model="demo"},"failed");
+        Check(note.Contains("example.org")&&!note.Contains("secret")&&!note.Contains("privatePath"),"redacted handoff");
         TestDiscovery();
         LmFirstRun();
         SetupTest();
         if(Environment.GetEnvironmentVariable("FLOAT_TEST_OLLAMA")=="1"){
             var list=Endpoint.DetectOllama("http://127.0.0.1:11434/api",CancellationToken.None).GetAwaiter().GetResult();
             Check(list.Length>0,String.Join(", ",list));
+        }
+        var visionModel=Environment.GetEnvironmentVariable("FLOAT_TEST_VISION");
+        if(!String.IsNullOrEmpty(visionModel)){
+            var endpoint=new Endpoint{Model=visionModel,Protocol="Ollama",Url=Endpoint.Defaults["Ollama"]};
+            Check(Connection.TestVision(endpoint,new CancellationTokenSource(90000).Token).GetAwaiter().GetResult(),"real vision");
+            Environment.SetEnvironmentVariable("FLOAT_PROTOCOL","Ollama");
+            Environment.SetEnvironmentVariable("FLOAT_URL",endpoint.Url);
+            Environment.SetEnvironmentVariable("FLOAT_MODEL",visionModel);
+            Environment.SetEnvironmentVariable("FLOAT_SETUP_KEY",null);
+            Check(Connection.ConfigureVision()==12,"preserve other settings");
+            File.Move(Path.Combine(Endpoint.Root,"connection.bin"),Path.Combine(Endpoint.Root,"dummy.bak"));
+            Check(Connection.ConfigureVision()==0,"automated text and vision setup");
+            Check(Connection.Start()&&Endpoint.Active.Model==visionModel,"read back local settings");
         }
         if(Environment.GetEnvironmentVariable("FLOAT_TEST_PACK")=="1"){
             Console.WriteLine("Testing optional speech download");
@@ -169,6 +189,12 @@ class ProductTests {
                 }finally{VoiceText.Release();}
             }
         }
+        Test("Sub2API · Responses","/v1/responses","authorization: bearer dummy","input_image","data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\ndata: {\"type\":\"response.completed\"}").GetAwaiter().GetResult();
+        Test("Sub2API · Chat Completions","/v1/chat/completions","authorization: bearer dummy","image_url","data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]").GetAwaiter().GetResult();
+        var endpointCheck=new Endpoint{Protocol="OpenAI Responses",Model="demo",Url="https://example.org/v1/responses"};
+        Check(endpointCheck.Address().AbsolutePath=="/v1/responses","no repeated path");
+        Check(endpointCheck.Failure(413,"private",true).Message.Contains("过大"),"oversized request");
+        Check(!endpointCheck.Failure(400,"secret",true).Message.Contains("secret"),"no raw server error");
         Test("LM Studio","/v1/chat/completions","authorization: bearer dummy","image_url","data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]").GetAwaiter().GetResult();
         Test("OpenAI","/v1/chat/completions","authorization: bearer dummy","image_url","data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]").GetAwaiter().GetResult();
         Test("Anthropic","/v1/messages","x-api-key: dummy","media_type","data: {\"delta\":{\"text\":\"OK\"}}").GetAwaiter().GetResult();

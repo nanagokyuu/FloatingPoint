@@ -37,9 +37,6 @@ button,nav{font-weight:var(--sysWeight,500)}
 .voiceCard .raw{border-left:2px solid #8885;margin:6px 0;padding-left:7px;font-size:13px}
 
 /* Conversation rhythm and quiet controls. The host supplies both ink colors. */
- .float-mark{width:30px;height:30px;margin:6px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor}
-@media(prefers-reduced-motion:no-preference){.float-mark{animation:dotglow 3.6s ease-in-out infinite}}
-@keyframes dotglow{0%,100%{box-shadow:0 0 5px color-mix(in srgb,currentColor 28%,transparent)}50%{box-shadow:0 0 16px 2px color-mix(in srgb,currentColor 65%,transparent)}}
 .welcome{min-height:78vh;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:9px;color:var(--ink);font-size:14px;font-weight:500;letter-spacing:.025em;opacity:.88;user-select:none}
 article{padding:8px 6px 11px}article.mine{max-width:89%}.mine .payload{border-radius:16px;padding:8px 13px}
 .payload{line-height:1.72}article+article{margin-top:1px}

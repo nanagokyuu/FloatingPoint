@@ -11,6 +11,9 @@ sealed partial class Endpoint {
         {"Ollama","http://127.0.0.1:11434/api"},
         {"LM Studio","http://127.0.0.1:1234/v1"},
         {"OpenAI","https://api.openai.com/v1"},
+        {"OpenAI Responses","https://api.openai.com/v1"},
+        {"Sub2API · Responses",""},
+        {"Sub2API · Chat Completions",""},
         {"Anthropic","https://api.anthropic.com/v1"},
         {"Gemini","https://generativelanguage.googleapis.com/v1beta"},
         {"DeepSeek","https://api.deepseek.com/v1"},
@@ -21,6 +24,7 @@ sealed partial class Endpoint {
         {"Mistral","https://api.mistral.ai/v1"},
         {"自定义 · OpenAI 兼容",""}
     };
+    bool Responses {get{return Protocol=="OpenAI Responses"||Protocol=="Sub2API · Responses";}}
     internal Uri BaseAddress(){
         Uri uri;
         if(!Defaults.ContainsKey(Protocol)||!Uri.TryCreate(Url,UriKind.Absolute,out uri)||
@@ -29,10 +33,14 @@ sealed partial class Endpoint {
             throw new ApplicationException("请填写 HTTPS 地址，本机可用 HTTP。");
         string path=uri.AbsolutePath.TrimEnd('/');
         if(Protocol=="Gemini")path=Regex.Replace(path,@"/models/[^/]+:(streamGenerateContent|generateContent)$","");
-        string end=Protocol=="Ollama"?"/chat":Protocol=="Anthropic"?"/messages":"/chat/completions";
+        if(path.EndsWith("/responses")&&!Responses)throw new ApplicationException("请切换到 Responses 协议。");
+        if(path.EndsWith("/chat/completions")&&(Responses||Protocol=="Ollama"||Protocol=="Anthropic"||Protocol=="Gemini"))throw new ApplicationException("请切换到 Chat Completions 协议。");
+        if(path.EndsWith("/messages")&&Protocol!="Anthropic")throw new ApplicationException("请切换到 Anthropic 协议。");
+        string end=Responses?"/responses":Protocol=="Ollama"?"/chat":Protocol=="Anthropic"?"/messages":"/chat/completions";
         foreach(string part in new[]{end,Protocol=="Ollama"?"/tags":"/models"}){
             if(path.EndsWith(part,StringComparison.Ordinal)) {path=path.Substring(0,path.Length-part.Length);break;}
         }
+        if(Protocol.StartsWith("Sub2API")&&!path.EndsWith("/v1",StringComparison.OrdinalIgnoreCase))path+="/v1";
         if(path=="")path=Protocol=="Ollama"?"/api":Protocol=="Gemini"?"/v1beta":"/v1";
         if((path=="/openai"&&uri.Host=="api.groq.com")||(path=="/api"&&uri.Host=="openrouter.ai")||
            (path=="/anthropic"&&Protocol=="Anthropic")||path=="/compatible-mode")path+="/v1";
@@ -45,7 +53,7 @@ sealed partial class Endpoint {
             if(!Regex.IsMatch(Model,@"^[\w.-]+$"))throw new ApplicationException("请填写 Gemini 模型 ID。");
             return new Uri(path+"/models/"+Model+":streamGenerateContent?alt=sse");
         }
-        return new Uri(path+(Protocol=="Ollama"?"/chat":Protocol=="Anthropic"?"/messages":"/chat/completions"));
+        return new Uri(path+(Responses?"/responses":Protocol=="Ollama"?"/chat":Protocol=="Anthropic"?"/messages":"/chat/completions"));
     }
     void Authenticate(HttpRequestMessage request){
         bool ant=Protocol=="Anthropic",gem=Protocol=="Gemini";

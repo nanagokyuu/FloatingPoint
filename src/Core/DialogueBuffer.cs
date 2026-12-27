@@ -16,7 +16,7 @@ internal sealed class DialogueBuffer {
     }
     internal static object User(string text,List<string> images) {
         if(images.Count==0)return new{role="user",content=text??""};
-        return new{role="user",content=text??"",images=images.ToArray()};
+        return new{role="user",content=String.IsNullOrWhiteSpace(text)?"请描述所附图片。":text,images=images.ToArray()};
     }
     public void Clear(){turns.Clear();}
     public void Commit(string text,List<string> images,string answer,string verification=null) {

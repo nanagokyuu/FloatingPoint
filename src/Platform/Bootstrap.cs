@@ -26,12 +26,15 @@ static class Bootstrap {
     }
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetErrorMode();
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetErrorMode(uint mode);
-    [STAThread] static void Main()
+    [STAThread] static void Main(string[] args)
     {
         // Children inherit this process-local setting: report loader errors instead of blocking on system dialogs.
         System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
         SetErrorMode(GetErrorMode()|1u);
+        bool configure=args.Length==1&&args[0]=="--configure-vision";
+        if(configure)Environment.ExitCode=10;
         RunSingle(@"Local\WinHelper.Public01.Panel",@"Local\FloatWake.Public01",signal=>{
+            if(configure){Environment.ExitCode=Connection.ConfigureVision();return;}
             if(!Connection.Start())return;
             var card=new LaunchCard();
             var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FloatingPoint.Public");
