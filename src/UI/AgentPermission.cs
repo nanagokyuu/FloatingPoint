@@ -13,8 +13,8 @@ partial class WinHelper {
     Action<bool> answerDecision;
     Border AccessButton(){
         Border b=null;
-        b=CompactButton(fullAccess?"完全访问":"询问",()=>OpenOptions(b,AccessMenu()),fullAccess);
-        b.ToolTip=fullAccess?"完全访问 · 仅当前会话":"执行命令前询问";
+        b=CompactButton(fullAccess?"完全访问":NativeAgent?"工作区":"询问",()=>OpenOptions(b,AccessMenu()),fullAccess);
+        b.ToolTip=fullAccess?"完全访问 · 仅当前会话":NativeAgent?"工作区权限 · 越权请求需确认":"执行命令前询问";
         var row=(DockPanel)b.Child;
         var icon=new System.Windows.Shapes.Path{Data=Geometry.Parse(fullAccess?
             "M3,6 V4 A3,3 0 0 1 9,4 M2,6 H11 V14 H2 Z M6.5,9 V11":
@@ -26,7 +26,7 @@ partial class WinHelper {
     }
     Border AccessMenu(){
         var list=new StackPanel{Width=132};
-        list.Children.Add(MenuChoice("逐次确认",()=>ChooseAccess(false),!fullAccess));
+        list.Children.Add(MenuChoice(NativeAgent?"工作区权限":"逐次确认",()=>ChooseAccess(false),!fullAccess));
         list.Children.Add(MenuChoice("完全访问",()=>ChooseAccess(true),fullAccess));
         return new Border{Child=list,Padding=new Thickness(6),CornerRadius=new CornerRadius(11),Background=paper,BorderThickness=new Thickness(1),BorderBrush=rim};
     }
@@ -35,7 +35,7 @@ partial class WinHelper {
         if(!AgentMode||pending!=null||enable==fullAccess)return;
         if(!enable){if(confirmingAccess)CloseDecision();SetAccess(false);return;}
         confirmingAccess=true;
-        ShowDecision("开启完全访问？","仅当前 Agent 会话。Agent 可在工作区外读写文件、执行命令，命令输出会发给模型，不再逐次确认。新会话会恢复逐次确认。","确认开启","取消",allow=>{
+        ShowDecision("开启完全访问？","仅当前 Agent 会话。Agent 可在工作区外读写文件、执行命令，命令输出会发给模型，不再逐次确认。新会话恢复默认权限。","确认开启","取消",allow=>{
             confirmingAccess=false;
             if(allow&&AgentMode&&pending==null)SetAccess(true);
         });
@@ -97,7 +97,7 @@ partial class WinHelper {
         if(quitting||!AgentMode||cancel.IsCancellationRequested)return false;
         if(!panel.IsVisible||menu)Chat();
         var choice=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        ShowDecision("Agent 请求授权",details,"仅允许本次","拒绝",allow=>choice.TrySetResult(allow));
+        ShowDecision(NativeAgent?"DSH 请求授权":"Agent 请求授权",details,"仅允许本次","拒绝",allow=>choice.TrySetResult(allow));
         long id=decisionId;
         ShowProgress("");UpdateAction("等待授权");
         using(cancel.Register(()=>choice.TrySetResult(false))){

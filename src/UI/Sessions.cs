@@ -11,7 +11,7 @@ using System.Windows.Media;
 partial class WinHelper
 {
     public sealed class Conversation {
-        public string id, title,model,effort;
+        public string id, title,model,effort,agentSession;
         public bool thinking;
         public bool oneShot {get;set;} // Read pre-2.1 sessions without forwarding their isolated turns.
         public int contextStart {get;set;}
@@ -107,7 +107,7 @@ partial class WinHelper
     }
     void LoadThread(Conversation c){
         current=c;
-        windowK=c.windowK>=4&&c.windowK<=32?c.windowK:DefaultWindowK;model=c.model==AgentId?AgentId:"chat";
+        windowK=c.windowK>=4&&c.windowK<=32?c.windowK:DefaultWindowK;model=c.model==AgentId||c.model==DshAgent.Id||LocalChat.Builtin(c.model)?c.model:"chat";
         effort=LocalChat.Level(model,c.effort??(c.thinking?"on":"off"));
         replaying=true;
         try{
@@ -197,7 +197,7 @@ partial class WinHelper
                 var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
                 var title=Label(name,13,Ink,true);
                 title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;
-                stack.Children.Add(title);stack.Children.Add(Label(c.time.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+(c.model==AgentId?"   Agent":c.windowK>0?"   "+LocalChat.ModelLabel(c.model)+" · "+(c.windowK+"K"):"   旧会话"),11,"#555555"));
+                stack.Children.Add(title);stack.Children.Add(Label(c.time.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+(c.model==DshAgent.Id?"   DSH · Flash":c.model==AgentId?"   Agent":c.windowK>0?"   "+LocalChat.ModelLabel(c.model)+" · "+(c.windowK+"K"):"   旧会话"),11,"#555555"));
                 item.Child=stack;
                 item.ToolTip=name.Length>80?name.Substring(0,80):name;
                 Add(rowHost,del,Dock.Right);rowHost.Children.Add(item);

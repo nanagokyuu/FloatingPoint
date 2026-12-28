@@ -10,6 +10,19 @@ Windows x64 桌面悬浮助手。双击浮点聊天，右键打开工具。支�
 
 [下载安装包](https://github.com/w2697134/FloatingPoint/releases/latest/download/FloatingPoint-Setup.exe) · [免安装 ZIP](https://github.com/w2697134/FloatingPoint/releases/latest/download/FloatingPoint-win-x64.zip)
 
+## 完整版 2.0
+
+主程序含截图、录音、播放、模拟打字、识图、多供应商管理、快捷键和原生 DSH 接入。安装包不携带模型权重、外部账号或密钥。升级沿用原有 Windows 用户配置目录。普通权限即可使用，需要操作已提权窗口时可自行选择以管理员身份运行。
+
+| 模型菜单 | 本机准备 |
+| --- | --- |
+| Qwen 9B · 本地 | 安装并启动 Ollama，另行运行 `ollama pull qwen3.5:9b`。已有对应 4K、8K、16K、32K 标签也可使用 |
+| Flash 4.1 · 云端 | 使用官方 DeepSeek 连接或用户环境变量 DEEPSEEK_API_KEY，调用 deepseek-flash。1M 是客户端历史预算，实际容量由服务决定 |
+| DSH · Flash · Agent | 安装 Node.js 与 DSH Desktop 并完成登录。自动查找桌面端或 npm 的 DSH，非标准安装可设置 FLOAT_DSH_CLI 指向受信任的 DSH bin.js |
+| 普通聊天 / 自定义模型 · Agent | 使用模型管理中选定的服务商和模型 |
+
+DSH 使用本机 ACP 进程，工作目录是 %LOCALAPPDATA%\FloatingPoint.Public\DSH-Workspace。默认使用工作区权限，支持审批、会话恢复与最高思考档位。DSH 服务及云端模型可能计费。切换到其他模式后会关闭该进程。Ollama 开启思考时，返回的思考片段保存在本机当前用户加密日志中。
+
 ## 首次使用
 
 1. 在 Windows 10/11 x64 准备 .NET Framework 4.8 和 WebView2 Runtime。安装包未签名，按当前用户安装。使用免安装版时请完整解压。
@@ -48,8 +61,8 @@ Windows x64 桌面悬浮助手。双击浮点聊天，右键打开工具。支�
 
 ## 权限与隐私
 
-- 普通聊天默认不执行代码。在右键菜单 → 其他 → 本机代码验证中可自行开启。验证使用本机 JDK、Python、GCC 或 G++，需要加入 PATH。程序限制时间、内存和输出，低完整性运行仍有风险，不适合不可信代码。
-- Agent 使用当前模型按约定返回命令，无需额外的 Agent 客户端。工作目录为 %LOCALAPPDATA%\FloatingPoint.Public\Workspace。默认每条 PowerShell 命令先确认，输出发回模型。单条限时 30 秒，每轮最多执行 7 次。模型不遵循命令格式时会直接显示文字。
+- 新建图形界面连接默认开启本机代码验证，可在保存前关闭。旧连接沿用原选择，自动配置的新连接默认关闭。在右键菜单 → 其他 → 本机代码验证中可随时调整。验证使用本机 JDK、Python、GCC 或 G++，需要加入 PATH。程序限制时间、内存和输出，低完整性运行仍有风险，不适合不可信代码。
+- 自定义模型 Agent 使用当前模型按约定返回命令，无需额外的 Agent 客户端。工作目录为 %LOCALAPPDATA%\FloatingPoint.Public\Workspace。默认每条 PowerShell 命令先确认，输出发回模型。单条限时 30 秒，每轮最多执行 7 次。模型不遵循命令格式时会直接显示文字。
 - 工作目录不限制文件访问。命令可能读取其他目录、修改文件或访问网络。「完全访问」在当前会话跳过确认，仅在信任模型和输入时启用。请避免提交敏感信息。
 - 配置使用 Windows DPAPI 在当前用户下加密，数据目录为 %LOCALAPPDATA%\FloatingPoint.Public。录音等文件保留在本机，选择附件或转写发送时会交给配置的服务。退出后删除 connection.bin 可重设连接。
 - PDF 解析需要 Python 和 pypdf。首次设置可选离线转写包（约 1.63 GB，预留 2.5 GB）。也可右键浮点 → 工具 → 录音 → 下载离线转写包。自动从 Python.org、PyPI、Hugging Face 获取独立运行库及 Whisper Medium，按 src/speech.lock 校验 SHA-256。下载中断可继续，模型在本机 CPU 运行。未安装时可录音回放，已有兼容的本地 Python + faster-whisper 和 Medium 缓存也可使用。
@@ -58,7 +71,7 @@ Windows x64 桌面悬浮助手。双击浮点聊天，右键打开工具。支�
 
 在 Windows x64 安装 .NET Framework 4.8 和 PowerShell 7，运行 `pwsh -File ./Package.ps1`。产物在 dist 目录。测试使用本机回环模拟服务和一条 PowerShell 算术命令，不需要云端密钥。前端已预构建，修改后在 src/web 运行 `npm ci` 和 `node build.cjs`。
 
-安装目录为 %LOCALAPPDATA%\Programs\FloatingPoint。卸载时退出程序，删除安装目录和「浮点 · 通用版」快捷方式。数据目录单独保留，清理前请备份工作文件。
+安装目录为 %LOCALAPPDATA%\Programs\FloatingPoint。卸载时退出程序，删除安装目录和「浮点 · 完整版」快捷方式。数据目录单独保留，清理前请备份工作文件。
 
 第三方声明见 src/lib/Notices.txt、src/web/dist/notices.txt 及 src/native 目录内的许可文件。
 
@@ -68,7 +81,7 @@ Windows x64 桌面悬浮助手。双击浮点聊天，右键打开工具。支�
 - 流式显示只传递新增文字，结束时核对完整正文。思考事件用于更新状态和计时，不写入对话正文。
 - 历史列表按会话缓存加密索引。旧记录首次打开时建立索引，支持搜索长对话、二次确认删除单条记录。
 - 录音期间分段写入临时文件，正常停止后保存 WAV。离线包下载连接中断时自动重试。
-- 安装前退出旧通用版。升级时先检查安装文件，替换失败尝试回退。安装程序不强制终止运行中的应用。
+- 安装前退出旧版浮点。升级时先检查安装文件，替换失败尝试回退。安装程序不强制终止运行中的应用。
 - 开发验证可设置 FLOAT_TEST_WEB=1 和 FLOAT_TEST_COMPILER=1 额外验证 WebView2、录音转换及本机 Python。
 
 感谢 [Nanagokyuu 的 PR #1](https://github.com/w2697134/FloatingPoint/pull/1) 提出的修复、实现与测试。本版在 1.3.1 基础上分项整合，保留多协议、图片、快捷键和原有权限控制。

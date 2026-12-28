@@ -17,8 +17,8 @@ using Screen = System.Windows.Forms.Screen;
 using CursorPos = System.Windows.Forms.Cursor;
 using Path = System.IO.Path;
 
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 [assembly: AssemblyTitle("浮点")]
 [assembly: AssemblyProduct("浮点")]
 [assembly: AssemblyDescription("桌面悬浮对话工具")]
@@ -133,7 +133,7 @@ partial class WinHelper : Application
     readonly LocalChat api=new LocalChat();
     string model="chat",effort="off";
     bool IsCloud {get{return AgentMode||LocalChat.IsCloud(model);}}
-    int Capacity {get{return windowK*1024;}}
+    int Capacity {get{return NativeAgent||model==LocalChat.Flash?1000000:windowK*1024;}}
     string EffortLabel {get{return effort=="medium"?"中":effort=="low"?"低":effort=="high"?"高":effort=="max"?"最高":effort=="on"?"开":"关";}}
 
     const int DefaultWindowK=16;
@@ -427,4 +427,3 @@ partial class WinHelper : Application
         base.OnExit(e);
     }
 }
-

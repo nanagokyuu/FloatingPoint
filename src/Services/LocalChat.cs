@@ -10,8 +10,29 @@ using System.Web.Script.Serialization;
 sealed class LocalChat
 {
     public const string FocusPrompt = "你是对话助手。自然简洁地回答，按需用 Markdown 和 LaTeX。只给用户需要的答案和解释，不输出内部思考，不声称执行过操作。";
-    public static bool IsCloud(string id){return Endpoint.Active.Protocol!="Ollama";}
-    public static string ModelLabel(string id){return Endpoint.Active.Model;}
+    public const string Qwen="qwen",Flash="deepseek-flash";
+    public static bool Builtin(string id){return id==Qwen||id==Flash;}
+    public static bool IsCloud(string id){return id==Flash||(id!=Qwen&&Endpoint.Active.Protocol!="Ollama");}
+    public static string ModelLabel(string id){return id==Qwen?"Qwen 9B":id==Flash?"Flash 4.1":Endpoint.Active.Model;}
+    static readonly Dictionary<int,Endpoint> qwen=new Dictionary<int,Endpoint>();
+    static async Task<Endpoint> Resolve(string id,int k,CancellationToken token){
+        if(id==Flash){
+            var key=Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY");
+            if(String.IsNullOrWhiteSpace(key))key=Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY",EnvironmentVariableTarget.User);
+            if(String.IsNullOrWhiteSpace(key))foreach(var e in Connection.Groups)
+                if(e.Protocol=="DeepSeek"&&e.BaseAddress().GetLeftPart(UriPartial.Authority)=="https://api.deepseek.com"&&!String.IsNullOrWhiteSpace(e.Key)){key=e.Key;break;}
+            if(String.IsNullOrWhiteSpace(key))throw new ApplicationException("请在模型管理添加官方 DeepSeek 连接，或设置 DEEPSEEK_API_KEY。");
+            return new Endpoint{Protocol="DeepSeek",Url="https://api.deepseek.com/v1",Model=Flash,Key=key};
+        }
+        if(id!=Qwen)return Endpoint.Active;
+        Endpoint selected;
+        if(qwen.TryGetValue(k,out selected))return selected;
+        var target=new Endpoint{Protocol="Ollama",Url="http://127.0.0.1:11434/api"};
+        var ids=await target.ListModels(token);
+        foreach(var tag in new[]{"qwen3.5:9b-"+k+"k","qwen3.5:9b","qwen3.5:9b-16k","qwen3.5:9b-8k","qwen3.5:9b-32k","qwen3.5:9b-4k"})
+            if(Array.IndexOf(ids,tag)>=0){target.Model=tag;qwen[k]=target;return target;}
+        throw new ApplicationException("未找到 Qwen 3.5 9B。请在 Ollama 下载模型，或从菜单选择已安装的模型。");
+    }
     public static string Level(string id,string effort){return String.IsNullOrEmpty(effort)||effort=="auto"?"off":effort;}
     public List<object> History(int budget,out int omitted){return buffer.Select(budget,out omitted);}
     public void Record(string text,List<string> photos,string reply){buffer.Commit(text,photos,reply);}
@@ -116,7 +137,7 @@ sealed class LocalChat
     }
     async Task<string> Generate(string text,CancellationToken token,int windowK,string model,string effort,Action<string> append,Picture[] photos,string instruction){
         InputCount=GeneratedCount=0;EvalSeconds=0;
-        int available=windowK*1024-DialogueBuffer.Estimate(text,photos.Length)-DialogueBuffer.Estimate(instruction,0);
+        int available=(model==Flash?1000000:windowK*1024)-DialogueBuffer.Estimate(text,photos.Length)-DialogueBuffer.Estimate(instruction,0);
         int omitted;
         bool extraction=instruction==CodeCheck.ExtractRule||instruction==CodeCheck.AuditRule;
         omitted=0;
@@ -139,9 +160,11 @@ sealed class LocalChat
             prompt.RemoveRange(0,remove);OmittedTurns+=remove/2;break;
         }
         var watch=System.Diagnostics.Stopwatch.StartNew();
-        var endpoint=Endpoint.Active;
-        var result=await endpoint.Send(instruction,prompt,windowK,effort,x=>{Count(null,x);append(x);},token,
-            extraction?(Action<string>)null:t=>Count(t,null),extraction?CodeCheck.Schema():null);
+        var endpoint=await Resolve(model,windowK,token);
+        string result;
+        using(var trace=endpoint.Protocol=="Ollama"&&effort=="on"&&!extraction?new RunLog.ThinkingTrace(log,"生成回答"):null)
+        result=await endpoint.Send(instruction,prompt,windowK,effort,x=>{Count(null,x);append(x);},token,
+            extraction?(Action<string>)null:t=>{Count(t,null);if(trace!=null)trace.Push(t);},extraction?CodeCheck.Schema():null);
         EvalSeconds=watch.Elapsed.TotalSeconds;
         InputCount=endpoint.Input;GeneratedCount=endpoint.Output;
         return result;

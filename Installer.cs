@@ -10,7 +10,7 @@ class Installer {
         var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","FloatingPoint");
         bool test=args.Length==1&&args[0]=="--verify";
         if(test)dir=Path.Combine(Path.GetTempPath(),"FloatInstall-"+Guid.NewGuid().ToString("N"));
-        else if(MessageBox.Show("安装浮点到当前账户并创建桌面快捷方式？\n请先退出已运行的通用版。","浮点",MessageBoxButtons.OKCancel)!=DialogResult.OK)return 1;
+        else if(MessageBox.Show("安装浮点到当前账户并创建桌面快捷方式？\n请先从托盘退出旧版本。","浮点",MessageBoxButtons.OKCancel)!=DialogResult.OK)return 1;
         var pending=new Dictionary<string,string>();
         var backups=new List<string>();
         var undo=new Stack<Action>();
@@ -20,7 +20,7 @@ class Installer {
                 bool owned=test;
                 if(!test){
                     try{owned=guard.WaitOne(0);}catch(AbandonedMutexException){owned=true;}
-                    if(!owned)throw new IOException("请保存工作并从托盘退出正在运行的浮点通用版。");
+                    if(!owned)throw new IOException("请保存工作并从托盘退出正在运行的浮点完整版。");
                 }
                 try{
                     using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("app.zip"))
@@ -65,7 +65,7 @@ class Installer {
             if(test)return new FileInfo(app).Length>1024&&backups.Count>0?0:3;
             dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
             foreach(var folder in new[]{Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolder.Programs}){
-                dynamic link=shell.CreateShortcut(Path.Combine(Environment.GetFolderPath(folder),"浮点 · 通用版.lnk"));
+                dynamic link=shell.CreateShortcut(Path.Combine(Environment.GetFolderPath(folder),"浮点 · 完整版.lnk"));
                 link.TargetPath=app;link.WorkingDirectory=dir;link.Save();
             }
             if(MessageBox.Show("安装完成，立即打开？","浮点",MessageBoxButtons.YesNo)==DialogResult.Yes)System.Diagnostics.Process.Start(app);

@@ -91,7 +91,10 @@ sealed partial class Endpoint {
         }else if(!gem&&!ant&&!oll){
             bool enabled=effort!="auto"&&effort!="off";
             if(Address().Host=="api.deepseek.com"||Model.StartsWith("deepseek-v4",StringComparison.OrdinalIgnoreCase))
+            {
                 body["thinking"]=new{type=enabled?"enabled":"disabled"};
+                if(enabled&&Model==LocalChat.Flash)body["reasoning_effort"]=effort;
+            }
             else if(enabled)body["reasoning_effort"]=effort;
             else if(Model.StartsWith("gpt-5.",StringComparison.OrdinalIgnoreCase)&&!Model.Contains("pro"))body["reasoning_effort"]="none";
         }

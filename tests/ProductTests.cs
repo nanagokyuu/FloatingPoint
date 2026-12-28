@@ -30,6 +30,20 @@ partial class WinHelper {
             Console.WriteLine("OK settings height and chat model switching");
             for(int i=0;i<120&&!webReady&&webFailure==null;i++)await Task.Delay(100);
             if(!webReady)throw new Exception("WebView "+webFailure);
+            SetModel(DshAgent.Id);
+            if(!NativeAgent||fullAccess||effort!="high")throw new Exception("DSH mode");
+            AddMessage("test",true);current.agentSession="test-session";effort="max";SaveSelection();
+            string previous=Store.FileFor(current.id);
+            ChooseAccess(true);if(fullAccess||!confirmingAccess)throw new Exception("access confirmation missing");
+            answerDecision(false);
+            SetModel(LocalChat.Flash);
+            if(AgentMode||Capacity!=1000000)throw new Exception("Flash preset");
+            OpenConversation(previous);
+            if(!NativeAgent||current.agentSession!="test-session"||effort!="max")throw new Exception("DSH restore");
+            SetModel(LocalChat.Qwen);
+            if(AgentMode||IsCloud||Capacity!=16384)throw new Exception("Qwen preset");
+            SetModel("chat");await Task.Delay(250);
+            Console.WriteLine("OK DSH mode, consent, resume metadata, Flash and Qwen presets");
             AddMessage("test",true);
             Append("first");Append("-second");await Task.Delay(115);Append("-third");
             await Task.Delay(180);
@@ -354,6 +368,21 @@ class ProductTests {
         Test("Ollama","/api/chat","authorization: bearer dummy","\"think\":false",
             "{\"message\":{\"thinking\":\"hmm\",\"content\":\"OK\"},\"done\":true}",
             "hmm").GetAwaiter().GetResult();
+        Check(NativeJob.AgentEnvironment(false).Contains("DSH_PERMISSION_MODE=workspace-write\0"),"DSH defaults to workspace");
+        if(Environment.GetEnvironmentVariable("FLOAT_TEST_DSH")=="1"){
+            Check(File.Exists(NativeJob.FindDsh()),"DSH path detected");
+            string session=null;
+            using(var timeout=new CancellationTokenSource(60000)){
+                using(var d=new DshAgent(DshAgent.Workspace)){
+                    d.Ready=x=>session=x;d.Connect("high",timeout.Token).GetAwaiter().GetResult();
+                    Check(!String.IsNullOrEmpty(session),"DSH real handshake Flash");
+                }
+                using(var d=new DshAgent(DshAgent.Workspace,session)){
+                    d.Connect("max",timeout.Token).GetAwaiter().GetResult();
+                    Check(true,"DSH real resume and max");
+                }
+            }
+        }
         TestDiscovery();
         LmFirstRun();
         SetupTest();
@@ -364,6 +393,8 @@ class ProductTests {
         }
         var visionModel=Environment.GetEnvironmentVariable("FLOAT_TEST_VISION");
         if(!String.IsNullOrEmpty(visionModel)){
+            var localAnswer=new LocalChat().Ask("Reply only OK",new CancellationTokenSource(90000).Token,16,LocalChat.Qwen,"off",delegate{}).GetAwaiter().GetResult();
+            Check(localAnswer.Trim().Contains("OK"),"real built-in Qwen preset");
             var endpoint=new Endpoint{Model=visionModel,Protocol="Ollama",Url=Endpoint.Defaults["Ollama"]};
             Check(Connection.TestVision(endpoint,new CancellationTokenSource(90000).Token).GetAwaiter().GetResult(),"real vision");
             Environment.SetEnvironmentVariable("FLOAT_PROTOCOL","Ollama");

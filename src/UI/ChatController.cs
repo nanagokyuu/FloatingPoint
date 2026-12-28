@@ -98,7 +98,7 @@ partial class WinHelper {
         pending=new CancellationTokenSource();Refresh();
         meter=AgentMode?null:new GenerationMeter(IsCloud);
         bool delivered=false;
-        liveAction=AgentMode?"正在连接模型":IsCloud?"等待云端模型回复":"等待本地模型回复";
+        liveAction=NativeAgent?"正在连接 DSH":AgentMode?"正在连接模型":IsCloud?"等待云端模型回复":"等待本地模型回复";
         if(!AgentMode){
             api.Progress=UpdateAction;
             api.Measure=(delta,thinking)=>{

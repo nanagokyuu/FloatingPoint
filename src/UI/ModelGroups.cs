@@ -12,7 +12,7 @@ partial class WinHelper {
             heading.ToolTip=p.Protocol+" · "+new Uri(p.Url).Host;
             choices.Children.Add(heading);
             foreach(string id in p.Models){
-                bool active=p==Endpoint.Active&&id==p.Model;
+                bool active=!NativeAgent&&!LocalChat.Builtin(model)&&p==Endpoint.Active&&id==p.Model;
                 bool preferred=p==Connection.DefaultProvider&&id==p.Preferred;
                 var pick=Button("",()=>PickProvider(p,id));
                 pick.Height=29;pick.Padding=new Thickness(6,0,5,0);
