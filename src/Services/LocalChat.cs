@@ -181,9 +181,10 @@ sealed class LocalChat
         var requestMessages=new List<object>{new {role="system",content=instruction}};
         foreach(var msg in prompt)requestMessages.Add(cloud?ToCloud(msg,json):msg);
         int tag=windowK==4||windowK==16||windowK==32?windowK:8;
+        string localModel=cloud?null:transport==null?await OllamaRuntime.ResolveQwen(tag,token):"qwen3.5:9b-"+tag+"k";
         string purpose=extraction?(instruction==CodeCheck.AuditRule?"复核样例":"摘录样例"):instruction==CodeCheck.Fix?"自动修正":"生成回答";
         var watch=System.Diagnostics.Stopwatch.StartNew();
-        log.Add(purpose+" · 发起调用",(cloud?model:"qwen3.5:9b-"+tag+"k")+" · 上文 "+((prompt.Count-1)/2)+" 轮 · 省略 "+OmittedTurns+" 轮");
+        log.Add(purpose+" · 发起调用",(cloud?model:localModel)+" · 上文 "+((prompt.Count-1)/2)+" 轮 · 省略 "+OmittedTurns+" 轮");
         string body;
         if(cloud){
             var data=new Dictionary<string,object>{
@@ -194,9 +195,9 @@ sealed class LocalChat
             if(thinking)data["reasoning_effort"]=effort;
             body=json.Serialize(data);
         }else if(extraction){
-            body=json.Serialize(new {model="qwen3.5:9b-"+tag+"k",options=new {num_ctx=windowK*1024,temperature=0,num_predict=2048},
+            body=json.Serialize(new {model=localModel,keep_alive=OllamaRuntime.KeepAlive,options=new {num_ctx=windowK*1024,temperature=0,num_predict=2048},
                 messages=requestMessages,think=false,stream=true,format=CodeCheck.Schema()});
-        }else body=json.Serialize(new {model="qwen3.5:9b-"+tag+"k",options=new {num_ctx=windowK*1024},messages=requestMessages,think=thinking,stream=true});
+        }else body=json.Serialize(new {model=localModel,keep_alive=OllamaRuntime.KeepAlive,options=new {num_ctx=windowK*1024},messages=requestMessages,think=thinking,stream=true});
         using(var request=new HttpRequestMessage(HttpMethod.Post,cloud?"https://api.deepseek.com/chat/completions":"http://127.0.0.1:11434/api/chat")){
             if(cloud){
                 string key=keySource();

@@ -169,6 +169,19 @@ partial class WinHelper{
 
     }
     async Task ProviderChecks(){
+        int starts=0;
+        Func<CancellationToken,Task<bool>> check=t=>Task.FromResult(starts>0);
+        Func<CancellationToken,Task> run=t=>{starts++;return Task.FromResult(0);};
+        await Task.WhenAll(OllamaRuntime.StartOnce(check,run,CancellationToken.None),OllamaRuntime.StartOnce(check,run,CancellationToken.None));
+        Check(starts==1,"one startup for concurrent requests");
+        Check(!OllamaRuntime.Managed(new Uri("https://example.org/api"))&&!OllamaRuntime.Managed(new Uri("http://localhost:1234/api")),"no remote or custom launch");
+        Check(OllamaRuntime.SelectQwen(new[]{"qwen3.5:9b"},16)=="qwen3.5:9b","base model fallback");
+        if(Environment.GetEnvironmentVariable("FLOAT_TEST_OLLAMA")=="1"){
+            Check(File.Exists(OllamaRuntime.Find()),"signed ollama");
+            var reply=await new LocalChat().Ask("Reply only OK",CancellationToken.None,16,"qwen","off",delegate{});
+            Check(reply.Trim().Contains("OK"),"real local model");
+            Console.WriteLine("Ollama signed binary and generation OK");
+        }
         var handler=new TestTransport();
         var apiTest=new LocalChat(new HttpClient(handler),()=>"unit-test");
         handler.reply="{\"message\":{\"thinking\":\"not-sent\"}}\n{\"message\":{\"content\":\"first\"}}\n{\"done\":true,\"prompt_eval_count\":44,\"eval_count\":2}\n";
@@ -176,7 +189,7 @@ partial class WinHelper{
         Check(windowK==16,"16K on startup");
         await apiTest.Ask("ask",CancellationToken.None,windowK,"qwen","off",s=>shown+=s);
         Check(shown=="first"&&apiTest.InputCount==44&&apiTest.GeneratedCount==2,"Ollama delivery");
-        Check(handler.request.Contains("\"num_ctx\":16384")&&handler.request.Contains("qwen3.5:9b-16k")&&!handler.request.Contains("tools"),"local parameters");
+        Check(handler.request.Contains("\"keep_alive\":\"10m\"")&&handler.request.Contains("\"num_ctx\":16384")&&handler.request.Contains("qwen3.5:9b-16k")&&!handler.request.Contains("tools"),"local parameters");
         Check(!RunLog.Recent().Exists(x=>RunLog.Read(x).Exists(y=>y.Contains("not-sent"))),"thinking off not recorded");
         shown="";
         await apiTest.Ask("think",CancellationToken.None,16,"qwen","on",s=>shown+=s);

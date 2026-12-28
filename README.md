@@ -1,8 +1,14 @@
-﻿# 浮点 · 桌面版 2.1.0
+﻿# 浮点 · 桌面版 2.1.1
 
-[下载 Windows x64 便携包](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.1.0/FloatingPoint-Desktop-2.1.0-win-x64.zip) · [校验值](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.1.0/SHA256SUMS.txt)
+[下载 Windows x64 便携包](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.1.1/FloatingPoint-Desktop-2.1.1-win-x64.zip) · [校验值](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.1.1/SHA256SUMS.txt)
 
 基于实际使用的 Windows 桌面版源码构建。保留悬浮点、普通聊天、模型管理、截图、录音与回放、模拟打字、快捷键、公式与代码显示、代码样例验证。此版本不含内置 Agent、语音转写、模型权重、账号、密钥和个人记录。“复制给 Agent”仅复制供外部助手使用的配置说明。
+
+## 本机 Ollama
+
+启动浮点或打开聊天不预加载模型。首次发消息或手动测试连接时，若默认本机端口 11434 没有服务，会尝试后台启动本机已安装且签名有效的 Ollama。已运行的服务直接复用。自定义端口和远程服务请自行启动。浮点不自动安装 Ollama 或下载模型。
+
+内置 Qwen 优先使用匹配上下文的标签，也能使用标准 qwen3.5:9b。本机 Ollama 对话请求指定 keep_alive 为 10m。空闲后释放模型，服务仍保持运行。其他应用再次调用同一模型时可能改变驻留时间。不会修改系统环境变量。
 
 ## 安装和连接
 

@@ -82,6 +82,10 @@ sealed partial class Endpoint {
         var body=new Map{{"model",Model},{"messages",messages},{"stream",true}};
         if(gem)body=new Map{{"system_instruction",new{parts=new[]{new{text=system}}}},{"contents",messages}};
         if(ant){body["system"]=system;body["max_tokens"]=Model.StartsWith("claude-3-",StringComparison.OrdinalIgnoreCase)?4096:8192;}
+        if(oll&&BaseAddress().IsLoopback){
+            await OllamaRuntime.Ensure(BaseAddress(),token);
+            body["keep_alive"]=OllamaRuntime.KeepAlive;
+        }
         if(oll){body["options"]=new{num_ctx=k*1024};body["think"]=effort=="on";}
         if(Responses){
             body=new Map{{"model",Model},{"input",messages},{"instructions",system},{"stream",true},{"store",false}};
