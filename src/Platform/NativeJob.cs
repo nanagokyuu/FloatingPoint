@@ -80,29 +80,17 @@ internal sealed class NativeJob : IDisposable {
     IntPtr job,token,handles,attrs;
     bool initialized;
     Proc proc;
-    readonly bool agent;
-
-    internal NativeJob():this(false){}
-    readonly bool? dshAccess;
-    internal NativeJob(bool forAgent,bool? dsh=null){
-        dshAccess=dsh;
-
-        agent=forAgent;
+    internal NativeJob(){
         try{
             job=CreateJobObject(IntPtr.Zero,null);Require(job!=IntPtr.Zero);
-            if(dsh.HasValue){
-                var lifetime=new Limits{flags=0x2000};
-                Require(SetInformationJobObject(job,9,ref lifetime,Marshal.SizeOf(typeof(Limits))));
-            }else{
             var limits=new Limits{flags=0x2000|0x200|0x400|8,count=12,jobBytes=(UIntPtr)(512u*1024*1024)};
             Require(SetInformationJobObject(job,9,ref limits,Marshal.SizeOf(typeof(Limits))));
             long cpu=5L|(2500L<<32);
             Require(SetInformationJobObject(job,15,ref cpu,8));
             long ui=255;
             Require(SetInformationJobObject(job,4,ref ui,4));
-            }
             var admin=new Group{sid=Sid("S-1-5-32-544")};
-            var low=new Group{sid=Sid(agent?"S-1-16-8192":"S-1-16-4096"),attrs=32};
+            var low=new Group{sid=Sid("S-1-16-4096"),attrs=32};
             try{
                 using(var user=WindowsIdentity.GetCurrent()){
                     Require(CreateRestrictedToken(user.Token,1,1,ref admin,0,IntPtr.Zero,0,IntPtr.Zero,out token));
@@ -126,55 +114,12 @@ internal sealed class NativeJob : IDisposable {
         Marshal.Copy(new[]{info.input,info.output,info.error,job},0,handles,4);
         Require(UpdateProcThreadAttribute(attrs,0,(IntPtr)0x20002,handles,(IntPtr)24,IntPtr.Zero,IntPtr.Zero));
         Require(UpdateProcThreadAttribute(attrs,0,(IntPtr)0x2000D,IntPtr.Add(handles,24),(IntPtr)8,IntPtr.Zero,IntPtr.Zero));
-        var env=Marshal.StringToHGlobalUni(dshAccess.HasValue?AgentEnvironment(dshAccess.Value):EnvironmentBlock(exe,cwd));
+        var env=Marshal.StringToHGlobalUni(EnvironmentBlock(exe,cwd));
         try{
             Require(CreateProcessAsUser(token,exe,new StringBuilder("\""+exe+"\" "+args),IntPtr.Zero,IntPtr.Zero,true,
                 0x08080400,env,cwd,ref info,out proc));
         }finally{Marshal.FreeHGlobal(env);}
         input.DisposeLocalCopyOfClientHandle();output.DisposeLocalCopyOfClientHandle();error.DisposeLocalCopyOfClientHandle();
-    }
-    internal static string AgentEnvironment(bool fullAccess){
-        var env=new System.Collections.Generic.SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-        foreach(string name in ("SystemRoot WINDIR COMSPEC PATH PATHEXT USERPROFILE USERNAME USERDOMAIN LOCALAPPDATA APPDATA TEMP TMP HOMEDRIVE HOMEPATH ProgramFiles ProgramFiles(x86) ProgramData CommonProgramFiles PUBLIC OS PROCESSOR_ARCHITECTURE NUMBER_OF_PROCESSORS JAVA_HOME DEEPSEEK_API_KEY").Split(' ')){
-            string value=Environment.GetEnvironmentVariable(name);
-            if(!String.IsNullOrEmpty(value))env[name]=value;
-        }
-        env["DSH_PERMISSION_MODE"]=fullAccess?"danger-full-access":"workspace-write";
-        var b=new StringBuilder();
-        foreach(var item in env)b.Append(item.Key).Append('=').Append(item.Value).Append('\0');
-        return b.Append('\0').ToString();
-    }
-    internal static NativeJob LaunchAgent(string cwd,bool fullAccess,AnonymousPipeServerStream input,AnonymousPipeServerStream output,AnonymousPipeServerStream error){
-        string node=LocalCompiler.Find("node");
-        string cli=FindDsh();
-        if(!File.Exists(node)||!File.Exists(cli))throw new ApplicationException("请安装 Node.js 和 DSH Desktop 并登录，或设置 FLOAT_DSH_CLI 指向 DSH 的 bin.js。");
-        var child=new NativeJob(true,fullAccess);
-        try{
-            child.Start(node,"--expose-internals \""+cli+"\" --profile acp",cwd,input,output,error);
-            return child;
-        }catch{child.Dispose();throw;}
-    }
-    internal static string FindDsh(){
-        var configured=Environment.GetEnvironmentVariable("FLOAT_DSH_CLI");
-        if(!String.IsNullOrWhiteSpace(configured)&&Path.IsPathRooted(configured)&&File.Exists(configured))return configured;
-        var npm=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"npm");
-        var roots=new System.Collections.Generic.List<string>{
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","DSH Desktop"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"DSH Desktop")};
-        var launcher=Path.Combine(npm,"dsh-desktop-launch.cjs");
-        if(File.Exists(launcher)){
-            foreach(string line in File.ReadLines(launcher)){
-                if(!line.StartsWith("const exe = '")||!line.EndsWith("';"))continue;
-                string exe=line.Substring(13,line.Length-15);
-                if(Path.IsPathRooted(exe)&&File.Exists(exe))roots.Add(Path.GetDirectoryName(exe));
-            }
-        }
-        const string suffix=@"node_modules\@deepseek-ai\dsh\lib\bin.js";
-        foreach(var root in roots){
-            var path=Path.Combine(root,"resources","app",suffix);
-            if(File.Exists(path))return path;
-        }
-        return Path.Combine(npm,suffix);
     }
     internal class Result {public string stdout,stderr,limit;public uint exit,pid;}
     int bytesRead;

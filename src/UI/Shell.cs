@@ -59,7 +59,6 @@ partial class WinHelper {
         line.Children.Add(name);h.Child=line;Add(root,h,Dock.Top);
     }
     void OpenSubpage(DockPanel page){
-        if(confirmingAccess)CloseDecision();
         var old=subpage??chatPageRoot;
         subpage=page;chatPages.Children.Add(page);
         SwitchPage(chatPages,old,page,1);

@@ -21,16 +21,16 @@ partial class WinHelper {
     void SetModel(string next){
         if(pending!=null)return;
         CloseCapacity();
-        if(confirmingAccess||model==next)return;
+        if(model==next)return;
         string draft=box.Text;var files=pics.ToArray();var voiceDraft=attached.ToArray();var docs=documents.ToArray();
         if(!LeaveConversation(false))return;
 
-        model=next;if(!IsCloud)windowK=DefaultWindowK;effort=NativeAgent?"high":"off";attached.AddRange(voiceDraft);documents.AddRange(docs);DrawChips();
+        model=next;if(!IsCloud)windowK=DefaultWindowK;effort="off";attached.AddRange(voiceDraft);documents.AddRange(docs);DrawChips();
         box.Text=draft;anchor=caret=draft.Length;pics.AddRange(files);DrawTray();
         DrawSelectors();Refresh();WebTheme();
     }
     void ChangeOption(int size){
-        if(pending!=null||size<4||size>32)return;
+        if((IsCloud&&!CustomModel)||pending!=null||size<4||size>32)return;
         windowK=size;SaveSelection();
     }
     void SaveSelection(){
@@ -48,15 +48,16 @@ partial class WinHelper {
     }
     bool managingProviders;
     void ManageProviders(){
-        if(managingProviders||importing||confirmingAccess||pending!=null){if(pending!=null)Notice("请先等待当前回复结束");return;}
+        if(managingProviders||importing||pending!=null){if(pending!=null)Notice("请先等待当前回复结束");return;}
         if(!SaveDraft())return;
         CloseCapacity();StopTyping();
         var before=Endpoint.Active;
         managingProviders=true;
         try{Connection.Manage();}
         finally{managingProviders=false;}
-        if(before!=Endpoint.Active&&!NativeAgent&&!LocalChat.Builtin(model)){
+        if(before!=Endpoint.Active&&CustomModel){
             if(!LeaveConversation(false))return;
+            model=Connection.ActiveId;
             effort="off";
             if(chatShell!=null){DrawSelectors();Refresh();}
         }
@@ -64,30 +65,27 @@ partial class WinHelper {
     }
     void PickProvider(Endpoint profile,string id){
         CloseCapacity();
-        if(pending!=null||importing||confirmingAccess||managingProviders)return;
-        if(!NativeAgent&&!LocalChat.Builtin(model)&&profile==Endpoint.Active&&profile.Model==id)return;
+        if(pending!=null||importing||managingProviders)return;
+        if(CustomModel&&profile==Endpoint.Active&&profile.Model==id)return;
         if(!LeaveConversation())return;
-        Connection.Activate(profile,id);if(NativeAgent||LocalChat.Builtin(model))model="chat";
+        Connection.Activate(profile,id);model=Connection.ActiveId;
         effort="off";
         DrawSelectors();Refresh();WebTheme();StartTyping();
     }
     Border Options(bool models){
-        var list=new StackPanel{Width=models?235:108};
-        var heading=Label(models?"模式":"思考",11,"#626262",true);
+        var list=new StackPanel{Width=models&&Connection.Groups.Count>0?235:models?154:108};
+        var heading=Label(models?"模型":"思考",11,"#626262",true);
         heading.Margin=new Thickness(5,3,0,7);list.Children.Add(heading);
-        bool oll=model==LocalChat.Qwen||(!NativeAgent&&!LocalChat.Builtin(model)&&Endpoint.Active.Protocol=="Ollama");
-        bool deep=NativeAgent||model==LocalChat.Flash;
-        string[] ids=models?new[]{LocalChat.Qwen,LocalChat.Flash,DshAgent.Id,"chat",AgentId}:deep?new[]{"off","low","high","max"}:oll?new[]{"off","on"}:new[]{"off","low","medium","high"};
-        string[] names=models?new[]{"Qwen 9B · 本地","Flash 4.1 · 云端","DSH · Flash · Agent","普通聊天","自定义模型 · Agent"}:deep?new[]{"关","低","高","最高"}:oll?new[]{"关","开"}:new[]{"关","低","中","高"};
+        string[] ids=models?new[]{"qwen",LocalChat.Flash}:CustomModel&&IsCloud?new[]{"off","low","medium","high"}:IsCloud?new[]{"off","low","high","max"}:new[]{"off","on"};
+        string[] names=models?new[]{"Qwen 9B  ·  本地","Flash 4.1  ·  云端"}:CustomModel&&IsCloud?new[]{"关","低","中","高"}:IsCloud?new[]{"关闭","低","高","最高"}:new[]{"关闭","开启"};
         for(int i=0;i<ids.Length;i++){
             string id=ids[i];bool active=id==(models?model:effort);
             var b=MenuChoice(names[i],()=>{
-                if(models)SetModel(id);
-                else if(pending==null){effort=id;SaveSelection();}
+                if(models)SetModel(id);else if(pending==null){effort=id;SaveSelection();}
             },active);
             b.Margin=new Thickness(0,0,0,1);list.Children.Add(b);
         }
-        if(models)AddModelGroups(list);
+        if(models&&Connection.Groups.Count>0)AddModelGroups(list);
         return new Border{Child=list,Background=paper,BorderBrush=Brushes.Transparent,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Padding=new Thickness(8)};
     }
     Border CompactButton(string label,Action click,bool active){
@@ -118,7 +116,7 @@ partial class WinHelper {
         int k;if(ReadCapacity(text,out k))ChangeOption(k);
     }
     void OpenCapacity(Border target){
-        if(pending!=null)return;
+        if((IsCloud&&!CustomModel)||pending!=null)return;
         CloseCapacity();StopTyping();
         OpenEditor(target,CapacityMenu());
     }
@@ -217,21 +215,17 @@ partial class WinHelper {
     void DrawSelectors(){
         selectors.Children.Clear();
         Border provider=null,capacity=null,level=null;
-        string name=LocalChat.ModelLabel(model);
-        provider=CompactButton(NativeAgent?"DSH · Flash":AgentMode?"Agent":name.Length>10?name.Substring(0,9)+"…":name,()=>OpenOptions(provider,Options(true)),IsCloud);
-        provider.ToolTip=NativeAgent?"DeepSeek Harness":LocalChat.Builtin(model)?name:name+" · "+Endpoint.Active.Protocol;
-        if(AgentMode){
-            var dir=IconButton("folder","打开 "+(NativeAgent?DshAgent.Workspace:Workspace),OpenAgentWorkspace);
-            dir.Height=dir.Width=25;
-            level=CompactButton("思考"+EffortLabel,()=>OpenOptions(level,Options(false)),effort!="off");
-        if(!NativeAgent&&!LocalChat.Builtin(model)&&(Endpoint.Active.Protocol=="Gemini"||Endpoint.Active.Protocol=="Anthropic"))level.Visibility=Visibility.Collapsed;
-            selectors.Children.Add(provider);selectors.Children.Add(dir);selectors.Children.Add(level);selectors.Children.Add(AccessButton());
-            return;
+        string name=CustomModel?Connection.ModelName(model):"";
+        provider=CompactButton(CustomModel?(name.Length>10?name.Substring(0,9)+"…":name):IsCloud?"Flash 4.1":"Qwen 9B",()=>OpenOptions(provider,Options(true)),IsCloud);
+        provider.ToolTip=CustomModel?name:IsCloud?"DeepSeek V4.1 Flash · 云端计费":"Qwen3.5 · 本地";
+        if(IsCloud&&!CustomModel){
+            capacity=new Border{Child=Label("1M",11,systemTextColor,true),Padding=new Thickness(6,0,6,0),ToolTip="云端上下文"};
+        }else{
+            capacity=CompactButton(windowK+"K",()=>OpenCapacity(capacity),false);
+            capacity.ToolTip="本地上下文窗口";
         }
-        capacity=model==LocalChat.Flash?new Border{Child=Label("1M",11,systemTextColor,true),Padding=new Thickness(6,0,6,0)}:CompactButton(windowK+"K",()=>OpenCapacity(capacity),false);
-        capacity.ToolTip="对话上下文预算";
         level=CompactButton("思考"+EffortLabel,()=>OpenOptions(level,Options(false)),effort!="off");
-        if(!NativeAgent&&!LocalChat.Builtin(model)&&(Endpoint.Active.Protocol=="Gemini"||Endpoint.Active.Protocol=="Anthropic"))level.Visibility=Visibility.Collapsed;
+        if(CustomModel&&Endpoint.Active!=null&&(Endpoint.Active.Protocol=="Gemini"||Endpoint.Active.Protocol=="Anthropic"))level.Visibility=Visibility.Collapsed;
         level.ToolTip="选择思考程度";
         foreach(var b in new[]{provider,capacity,level})selectors.Children.Add(b);
         double pct=100.0*LastUsage/Capacity;

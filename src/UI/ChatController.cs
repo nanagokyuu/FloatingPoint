@@ -34,24 +34,18 @@ partial class WinHelper {
     }
     void ResetSession(){
         if(pending!=null)pending.Cancel();
-        CloseDecision();fullAccess=false;DisconnectAgent();meter=null;api.Clear();
+        meter=null;api.Clear();
     }
     void Append(string delta){
-        if(streamingBuffer==null){
-            streamingBuffer=new System.Text.StringBuilder(delta);
-            pendingDelta.Clear();
+        if(streaming==null){
             nextPaint=DateTime.UtcNow.AddMilliseconds(240);
             startingStream=true;
             try{AddMessage(delta,false);}finally{startingStream=false;}
-            if(!webReady&&messages.Children.Count>0)
-                streaming=(TextBox)((Border)messages.Children[messages.Children.Count-1]).Tag;
-            return;
-        }
-        streamingBuffer.Append(delta);
-        if(!webReady&&streaming!=null){
+            streaming=(TextBox)((Border)messages.Children[messages.Children.Count-1]).Tag;
+        }else{
             bool bottom=scroll.ScrollableHeight-scroll.VerticalOffset<24;
             streaming.AppendText(delta);
-            if(DateTime.UtcNow>=nextPaint&&Mouse.Captured==null&&bottom){
+            if(!webReady&&DateTime.UtcNow>=nextPaint&&Mouse.Captured==null&&bottom){
                 int n=streaming.Text.Length;
                 var last=(Border)messages.Children[messages.Children.Count-1];
                 FormatMessage(last,n>12000);
@@ -59,11 +53,12 @@ partial class WinHelper {
             }
             if(bottom)scroll.ScrollToEnd();
         }
-        if(webReady)WebDelta(delta);
+        WebUpdate(false);
     }
     async void Submit()
     {
-        if(importing||confirmingAccess||managingProviders)return;
+        if(importing||managingProviders)return;
+        if(CustomModel&&model!=Connection.ActiveId){Notice("原模型不可用，请重新选择");return;}
         if(Composing){FeedPinyin(32);return;}
         string draft=box.Text;
         if((draft.Trim().Length==0&&!HasAttachments)||pending!=null||menu)return;
@@ -75,7 +70,7 @@ partial class WinHelper {
         if(pics.Count>0){
             long bytes=System.Text.Encoding.UTF8.GetByteCount(s)+1024L;
             foreach(var img in pics)bytes+=img.Data.Length+128L;
-            if(bytes>(AgentMode?32L:44L)*1024*1024){
+            if(bytes>44L*1024*1024){
                 Notice("本次请求过大，请分批发送。图片已保留。");return;
             }
         }
@@ -96,10 +91,10 @@ partial class WinHelper {
             return;
         }
         pending=new CancellationTokenSource();Refresh();
-        meter=AgentMode?null:new GenerationMeter(IsCloud);
+        meter=new GenerationMeter(IsCloud);
         bool delivered=false;
-        liveAction=NativeAgent?"正在连接 DSH":AgentMode?"正在连接模型":IsCloud?"等待云端模型回复":"等待本地模型回复";
-        if(!AgentMode){
+        liveAction=IsCloud?"等待云端模型回复":"等待本地模型回复";
+        {
             api.Progress=UpdateAction;
             api.Measure=(delta,thinking)=>{
                 meter.Observe(delta,thinking);
@@ -113,11 +108,10 @@ partial class WinHelper {
         string resultState="完成";
         try{
             PaintMeter();
-            if(AgentMode)await RunAgent(s,photos,pending.Token);
-            else await api.Ask(s,pending.Token,windowK,model,effort,Append,photos);
+            await api.Ask(s,pending.Token,windowK,model,effort,Append,photos);
             received=true;
-            if(current!=null&&!AgentMode){
-                if(api.Verification!=null&&IsStreaming){
+            if(current!=null){
+                if(api.Verification!=null&&streaming!=null){
                     current.rows[current.rows.Count-1].verification=api.Verification;
                     current.rows[current.rows.Count-1].trials=api.Trials;
                     resultState=api.Verification;
@@ -130,17 +124,16 @@ partial class WinHelper {
 
             resultState=pending.IsCancellationRequested?"已停止":"未完成";
             if(pending.IsCancellationRequested){
-                if(!IsStreaming)AddMessage("已停止",false,true);
+                if(streaming==null)AddMessage("已停止",false,true);
                 return;
             }
             if(box.Text.Length==0&&!HasAttachments){box.Text=draft;anchor=caret=draft.Length;pics.AddRange(photos);attached.AddRange(names);documents.AddRange(docs);DrawChips();DrawTray();}
             string msg=ex is ApplicationException?ex.Message:
-                ex is OperationCanceledException?"等待超时，可以稍后再试。" : "无法连接模型，请检查网络和接口设置。";
+                ex is OperationCanceledException?"等待超时，可以稍后再试。" :CustomModel?"模型请求失败，请检查供应商设置。":IsCloud?"DeepSeek 云端连接失败，请检查网络。":"无法连接本机 Ollama（11434），请打开 Ollama 后重试。";
             FinishStream(false);AddMessage(msg,false,true);
         }finally{
             api.Measure=null;api.Progress=null;liveAction="";
             pending.Dispose();pending=null;FinishStream(received);Refresh();WebTheme();
-            if(AgentMode)ShowProgress("");
             if(Checkpoint())PaintMeter(resultState);else meter=null;
         }
     }

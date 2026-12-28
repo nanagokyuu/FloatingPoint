@@ -11,7 +11,7 @@ using System.Windows.Media;
 partial class WinHelper
 {
     public sealed class Conversation {
-        public string id, title,model,effort,agentSession;
+        public string id, title,model,effort;
         public bool thinking;
         public bool oneShot {get;set;} // Read pre-2.1 sessions without forwarding their isolated turns.
         public int contextStart {get;set;}
@@ -41,20 +41,20 @@ partial class WinHelper
         }
     }
     void FinishStream(bool complete=true){
-        if(!IsStreaming || current==null)return;
+        if(streaming==null || current==null)return;
         var last=current.rows[current.rows.Count-1];
-        last.text=StreamingText;last.incomplete=!complete;dirty=true;streamingBuffer=null;streaming=null;
-        bool follow=!webReady&&scroll.ScrollableHeight-scroll.VerticalOffset<28;
+        last.text=streaming.Text;last.incomplete=!complete;dirty=true;streaming=null;
+        bool follow=scroll.ScrollableHeight-scroll.VerticalOffset<28;
         WebUpdate(true);
         if(!webReady&&messages.Children.Count>0)FormatMessage((Border)messages.Children[messages.Children.Count-1],false);
         if(follow)scroll.ScrollToEnd();
-        if(!complete&&!AgentMode)api.Restore(current.ContextRows());
+        if(!complete)api.Restore(current.ContextRows());
     }
     bool Checkpoint(){
         if(current==null)return true;
-        if(IsStreaming){
+        if(streaming!=null){
             var tail=current.rows[current.rows.Count-1];
-            tail.text=StreamingText;tail.incomplete=true;dirty=true;
+            tail.text=streaming.Text;tail.incomplete=true;dirty=true;
         }
 
         if(!dirty)return true;
@@ -85,7 +85,7 @@ partial class WinHelper
     }
     bool LeaveConversation(bool saveDraft=true,bool replacing=false){
         if(!CanSwitch()||!(saveDraft?SaveDraft():Checkpoint()))return false;
-        StopTyping();ResetSession();current=null;streamingBuffer=null;streaming=null;dirty=false;
+        StopTyping();ResetSession();current=null;streaming=null;dirty=false;
         draftVersion++;documents.Clear();attached.Clear();expandedCards.Clear();DrawChips();if(!replacing)WebReset();messages.Children.Clear();box.Clear();pics.Clear();DrawTray();ShowProgress("");return true;
     }
     void NewSession(){
@@ -106,24 +106,23 @@ partial class WinHelper
         LoadThread(c);
     }
     void LoadThread(Conversation c){
+        if(Connection.IsCustom(c.model))Connection.RestoreModel(c.model);
         current=c;
-        windowK=c.windowK>=4&&c.windowK<=32?c.windowK:DefaultWindowK;model=c.model==AgentId||c.model==DshAgent.Id||LocalChat.Builtin(c.model)?c.model:"chat";
+        windowK=c.windowK>=4&&c.windowK<=32?c.windowK:DefaultWindowK;model=Connection.IsCustom(c.model)?c.model:LocalChat.IsCloud(c.model)?c.model:"qwen";
         effort=LocalChat.Level(model,c.effort??(c.thinking?"on":"off"));
         replaying=true;
         try{
-            if(!webReady){
-                foreach(var row in c.rows){
-                    if(row.image==null)RenderMessage(row.text??"",row.mine,row.error);
-                    else try{AddPhoto(Picture.FromEncoded(row.image));}
-                    catch{RenderMessage("图片无法显示",false,true);}
-                }
+            foreach(var row in c.rows){
+                if(row.image==null)RenderMessage(row.text??"",row.mine,row.error);
+                else try{using(var ms=new MemoryStream(Convert.FromBase64String(row.image)))AddPhoto(new Picture(Picture.Read(ms)));}
+                catch{RenderMessage("图片无法显示",false,true);}
             }
             api.Restore(c.ContextRows());
             if(c.documentDraft!=null)documents.AddRange(c.documentDraft);
             if(c.voiceDraft!=null)attached.AddRange(c.voiceDraft);
             box.Text=c.draft??"";anchor=caret=box.Text.Length;
             if(c.draftPics!=null)foreach(var img in c.draftPics){
-                try{pics.Add(Picture.FromEncoded(img));}catch{}
+                try{using(var ms=new MemoryStream(Convert.FromBase64String(img)))pics.Add(new Picture(Picture.Read(ms)));}catch{}
             }
         }finally{replaying=false;}
         WebReset();
@@ -163,48 +162,33 @@ partial class WinHelper
         root.Children.Add(new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false});
         OpenSubpage(root);
         int failed=0;
-        string confirmDeleteId=null;
         try{
-            var store=Store;
-            var summaries=await System.Threading.Tasks.Task.Run(()=>{int f;var s=store.ListSummaries(out f);failed=f;return s;});
-            if(subpage!=root||quitting)return;
-            list.Children.Remove(wait);
-            foreach(var c in summaries){
-                string id=c.id;
-                string path=store.FileFor(id);
-                string name=c.title??"图片会话";
-                if(c.hasDraft)name="草稿 · "+name;
-                var rowHost=new DockPanel{Margin=new Thickness(0,0,4,5)};
-                Border card=null;
-                Border del=null;
-                del=Button("×",()=>{
-                    if(confirmDeleteId!=id){
-                        confirmDeleteId=id;
-                        ((TextBlock)del.Child).Text="删?";
-                        del.ToolTip="再次点击确认删除";
-                        return;
-                    }
-                    if(current!=null&&current.id==id&&!LeaveConversation(false,true))return;
-                    if(store.Delete(id)){
-                        entries.RemoveAll(pair=>pair.Item1==card);
-                        list.Children.Remove(card);
-                        filter(activeQuery);
-                    }else Notice("删除会话失败");
-                });
-                del.Width=28;del.Height=32;del.Padding=new Thickness(0);del.ToolTip="删除会话";
-                ((TextBlock)del.Child).FontSize=12;
-                var item=Button("",()=>OpenConversation(path));item.Height=56;item.Padding=new Thickness(6,0,6,0);
-                var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-                var title=Label(name,13,Ink,true);
-                title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;
-                stack.Children.Add(title);stack.Children.Add(Label(c.time.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+(c.model==DshAgent.Id?"   DSH · Flash":c.model==AgentId?"   Agent":c.windowK>0?"   "+LocalChat.ModelLabel(c.model)+" · "+(c.windowK+"K"):"   旧会话"),11,"#555555"));
-                item.Child=stack;
-                item.ToolTip=name.Length>80?name.Substring(0,80):name;
-                Add(rowHost,del,Dock.Right);rowHost.Children.Add(item);
-                card=new Border{Child=rowHost,Padding=new Thickness(0,4,0,4),BorderThickness=new Thickness(0,0,0,1),BorderBrush=Hairline};
-                entries.Add(Tuple.Create(card,c.search??name));
-                if((c.search??name).IndexOf(activeQuery,StringComparison.OrdinalIgnoreCase)<0)card.Visibility=Visibility.Collapsed;
-                list.Children.Add(card);
+            var files=Directory.Exists(Archive)?new DirectoryInfo(Archive).GetFiles("*.bin"):new FileInfo[0];
+            Array.Sort(files,(a,b)=>b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc));
+            foreach(var f in files){
+                try{
+                    string path=f.FullName;
+                    if(subpage!=root||quitting)return;
+                    var c=await System.Threading.Tasks.Task.Run(()=>ReadConversation(path));
+                    if(subpage!=root||quitting)return;
+                    var item=Button("",()=>OpenConversation(path));item.Height=56;item.Margin=new Thickness(0,0,4,5);
+                    var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+                    string name=String.IsNullOrWhiteSpace(c.title)?(String.IsNullOrWhiteSpace(c.draft)?"图片会话":c.draft):c.title;
+                    if(c.documentDraft!=null&&c.documentDraft.Length>0&&String.IsNullOrWhiteSpace(c.title)&&String.IsNullOrWhiteSpace(c.draft))name=c.documentDraft[0].name;
+                    if(c.draft!=null||c.draftPics!=null||c.documentDraft!=null)name="草稿 · "+name;
+                    var title=Label(name,13,Ink,true);
+                    var terms=new StringBuilder(name);terms.AppendLine(c.draft);
+                    foreach(var message in c.rows)if(message.text!=null)terms.AppendLine(message.text);
+                    string searchable=terms.ToString();
+                    entries.Add(Tuple.Create(item,searchable));
+                    if(searchable.IndexOf(activeQuery,StringComparison.OrdinalIgnoreCase)<0)item.Visibility=Visibility.Collapsed;
+                    if(wait.Parent==list)list.Children.Remove(wait);
+                    title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;
+                    stack.Children.Add(title);stack.Children.Add(Label(c.time.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+(c.windowK>0?"   "+LocalChat.ModelLabel(c.model)+" · "+(LocalChat.IsCloud(c.model)?"1M":c.windowK+"K"):"   旧会话"),11,"#555555"));
+                    item.Child=new Border{Child=stack,Padding=new Thickness(0,4,0,4),BorderThickness=new Thickness(0,0,0,1),BorderBrush=Hairline};
+                    item.ToolTip=name.Length>80?name.Substring(0,80):name;
+                    list.Children.Add(item);
+                }catch{failed++;}
             }
         }catch{failed++;}
         if(subpage!=root||quitting)return;
@@ -240,7 +224,6 @@ partial class WinHelper {
         if(!error)tools.Children.Add(ChatTool("从这里分支","M 2,11 L 2,0 M 2,7 C 2,4 10,7 10,1 M 7,3 L 10,0 L 13,3",()=>Branch(index,0),group));
     }
     void Branch(int index,int action){
-        if(AgentMode){Notice("Agent 会话不支持分支");return;}
         if(current==null||pending!=null||index<0||index>=current.rows.Count)return;
         if(box.Text.Length>0||HasAttachments){Notice("请先发送或清空草稿");return;}
         var rows=current.rows;
@@ -254,7 +237,7 @@ partial class WinHelper {
             while(until>0&&rows[until-1].mine&&rows[until-1].image!=null)until--;
             for(int j=until;j<=end;j++){
                 if(rows[j].image==null)draft=rows[j].text??"";
-                else try{files.Add(Picture.FromEncoded(rows[j].image));}
+                else try{using(var ms=new MemoryStream(Convert.FromBase64String(rows[j].image)))files.Add(new Picture(Picture.Read(ms)));}
                 catch{Notice("无法恢复图片");return;}
             }
         }

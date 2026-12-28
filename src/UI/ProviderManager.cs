@@ -44,8 +44,8 @@ static partial class Connection {
                 right.Items.Clear();
                 foreach(string id in p.Models)right.Items.Add((p==DefaultProvider&&p.Preferred==id?"★  ":"     ")+id);
                 right.SelectedIndex=p.Models.IndexOf(p.Preferred);
-                remove.Enabled=groups.Count>1;
-                status.Text=groups.Count>1?"★ 启动默认":"至少保留一个供应商";
+                remove.Enabled=groups.Count>0;
+                status.Text="★ 启动默认";
             };
             Action<int> reload=i=>{
                 left.Items.Clear();
@@ -64,7 +64,7 @@ static partial class Connection {
             add.Click+=delegate{if(Edit(true))reload(groups.Count-1);};
             remove.Click+=delegate{
                 var p=selected();
-                if(p==null||groups.Count<=1)return;
+                if(p==null)return;
                 if(MessageBox.Show(f,"删除此供应商及所选模型？聊天记录会保留。","浮点",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
                 try{Remove(p);reload(0);}catch{status.Text="删除失败";}
             };

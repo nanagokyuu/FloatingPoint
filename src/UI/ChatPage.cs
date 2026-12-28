@@ -79,7 +79,7 @@ partial class WinHelper {
         Add(controls,actions,Dock.Right);controls.Children.Add(fit);
         var input=new DockPanel();Add(input,controls,Dock.Bottom);
         Action adapt=()=>{
-            bool small=panel.Width<(AgentMode?376:290)&&panel.Height>320;
+            bool small=panel.Width<290&&panel.Height>320;
             if(small&&controls.Children.Contains(fit)){
                 controls.Children.Remove(fit);fit.Margin=new Thickness(5,0,0,1);
                 DockPanel.SetDock(fit,Dock.Bottom);input.Children.Insert(1,fit);
@@ -118,8 +118,6 @@ partial class WinHelper {
         MountConversation(root);
         chatPageRoot=root;chatPages=new Grid{ClipToBounds=true};chatPages.Children.Add(root);
         MountCandidates();
-        agentPermission=new Border{Visibility=Visibility.Collapsed};
-        Panel.SetZIndex(agentPermission,10);chatPages.Children.Add(agentPermission);
         chatShell=WithGrips(chatPages);PresentShell(chatShell);DrawTray();scroll.ScrollToEnd();
         ShowProgress(activity);
     }

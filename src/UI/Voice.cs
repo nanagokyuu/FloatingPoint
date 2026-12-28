@@ -14,7 +14,6 @@ using System.Media;
 
 partial class WinHelper {
     VoiceCapture recording;
-    CancellationTokenSource speechCancel;
     bool discardRecording,finishing;
     const int VoiceKey=31;
     bool voiceKeyOn;
@@ -48,7 +47,7 @@ partial class WinHelper {
             voiceBadge=new FloatWindow("浮点 · 电脑录音",178,36);
             var row=new DockPanel{Margin=new Thickness(6,0,6,0),LastChildFill=true};
             var cancel=Button("",()=>{
-                if(recording!=null)EndVoice(true);else if(speechCancel!=null)speechCancel.Cancel();else{badgeOpen=false;DrawBadge();}
+                if(recording!=null)EndVoice(true);else{badgeOpen=false;DrawBadge();}
             });
             cancel.Width=cancel.Height=26;cancel.Padding=new Thickness(0);
             cancel.Child=new System.Windows.Shapes.Path{Data=Geometry.Parse("M1,1 L9,9 M9,1 L1,9"),
@@ -69,18 +68,17 @@ partial class WinHelper {
                 BorderThickness=new Thickness(1),BorderBrush=ColorOf("#B0FFFFFF")};
         }
         bool active=recording!=null;
-        badgeDone.Visibility=active||speechCancel==null?Visibility.Visible:Visibility.Collapsed;
+        badgeDone.Visibility=Visibility.Visible;
         recordGlyph.Data=Geometry.Parse(active?"M2,0 H10 Q12,0 12,2 V10 Q12,12 10,12 H2 Q0,12 0,10 V2 Q0,0 2,0 Z":"M0,7 A7,7 0 1 0 14,7 A7,7 0 1 0 0,7 Z");
-        badgeDone.ToolTip=active?"停止并转写":"开始录音";
+        badgeDone.ToolTip=active?"停止并保存":"开始录音";
         System.Windows.Automation.AutomationProperties.SetName(badgeDone,(string)badgeDone.ToolTip);
         badgeText.Inlines.Clear();
         if(recording!=null)badgeText.Inlines.Add(new System.Windows.Documents.Run("● "){Foreground=ColorOf("#FF756B")});
-        badgeText.Inlines.Add(new System.Windows.Documents.Run(recording!=null?"电脑  "+VoiceTime((int)elapsedVoice.Elapsed.TotalSeconds) :speechCancel!=null?"本地转写中…":"电脑  00:00"));
+        badgeText.Inlines.Add(new System.Windows.Documents.Run(recording!=null?"电脑  "+VoiceTime((int)elapsedVoice.Elapsed.TotalSeconds) :"电脑  00:00"));
         if(!voiceBadge.IsVisible){PositionVoice();Reveal((FrameworkElement)voiceBadge.Content,0,-4);voiceBadge.Show();voiceBadge.Raise();}
     }
     string RecordingDir{get{return Path.Combine(folder,"Recordings");}}
-    readonly System.Collections.Generic.Queue<string> voiceJobs=new System.Collections.Generic.Queue<string>();
-    string runningFile,playingFile,deleteFile;
+    string playingFile,deleteFile;
     readonly System.Collections.Generic.HashSet<string> expandedVoices=new System.Collections.Generic.HashSet<string>();
     static string RecordingTitle(FileInfo file){
         string stem=Path.GetFileNameWithoutExtension(file.Name);
@@ -128,7 +126,7 @@ partial class WinHelper {
     Stopwatch elapsedVoice=new Stopwatch();
     StackPanel recordings;
     Border recordControl;
-    bool VoiceBusy{get{return recording!=null||speechCancel!=null;}}
+    bool VoiceBusy{get{return recording!=null;}}
     void UpdateVoiceClock(DockPanel page){
         if(page==null)return;
         var clock=(TextBlock)page.Tag;
@@ -136,7 +134,6 @@ partial class WinHelper {
         if(clock.Text!=next)clock.Text=next;
     }
     void VoiceTick(){
-        if(!VoiceBusy)VoiceText.Cool();
         if(recording==null||finishing)return;
         UpdateVoiceClock(voicePageRoot);
         string t=VoiceTime((int)elapsedVoice.Elapsed.TotalSeconds);
@@ -148,11 +145,6 @@ partial class WinHelper {
     }
     static string VoiceTime(int seconds){return (seconds/60).ToString("00")+":"+(seconds%60).ToString("00");}
     void VoicePage(){OpenRecordings(false);}
-    static bool VoiceTextAvailable(){return !String.IsNullOrEmpty(SpeechPack.ExistingPython());}
-    Border speechInstallButton;
-    void InstallSpeech(){
-        if(SpeechDownload.Show())ReloadVoices();
-    }
     void ToolRecordings(){OpenRecordings(true);}
     void BackToTools(){StopPlayback();ToolsPage();}
     void UpdateRecordControl(){
@@ -185,12 +177,6 @@ partial class WinHelper {
         controls.Children.Add(clock);
         Add(root,controls,Dock.Top);
         root.Tag=clock;UpdateVoiceClock(root);
-        var install=speechInstallButton=Button("下载离线转写包   ↓",InstallSpeech);
-        install.HorizontalAlignment=HorizontalAlignment.Left;install.Height=28;
-        ((TextBlock)install.Child).FontSize=12;
-        install.Visibility=SpeechPack.Installed?Visibility.Collapsed:Visibility.Visible;
-        Add(root,install,Dock.Top);
-        root.Unloaded+=delegate{if(speechInstallButton==install)speechInstallButton=null;};
         recordings=new StackPanel();recordings.Loaded+=delegate{ReloadVoices();};
         root.Children.Add(new ScrollViewer{Content=recordings,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false});
@@ -201,7 +187,6 @@ partial class WinHelper {
     void ReloadVoices(){
         if(choices!=null&&choices.IsVisible)RefreshChoices();
         if(recordings==null||!recordings.IsVisible)return;
-        if(speechInstallButton!=null&&SpeechPack.Installed)speechInstallButton.Visibility=Visibility.Collapsed;
         UpdateRecordControl();UpdateVoiceClock(voicePageRoot);
         recordings.Children.Clear();
         try{
@@ -210,7 +195,6 @@ partial class WinHelper {
             if(files.Length==0)recordings.Children.Add(Label("暂无录音",12));
             foreach(var file in files){
                 string path=file.FullName,txt=Path.ChangeExtension(path,".txt");
-                bool processing=runningFile==path||voiceJobs.Contains(path);
                 string text="";
                 try{if(File.Exists(txt))text=File.ReadAllText(txt,Encoding.UTF8);}
                 catch(IOException){continue;}catch(UnauthorizedAccessException){continue;}
@@ -227,11 +211,6 @@ partial class WinHelper {
                     ((TextBlock)b.Child).FontSize=12;actions.Children.Add(b);
                 };
 
-                if(processing){
-                    var state=Label(runningFile==path?"转写中…":"排队中",12);
-                    state.Margin=new Thickness(5,0,5,0);actions.Children.Add(state);
-                    add("取消",()=>CancelVoiceJob(path));
-                }else add(text.Length==0?"转文字":"重新转文字",()=>{if(VoiceTextAvailable()||SpeechDownload.Show())EnqueueVoice(path,true);});
                 add("另存",()=>ExportFile(path));
                 add(deleteFile==path?"确认删除":"删除",()=>DeleteVoice(path));
                 card.Children.Add(actions);
@@ -245,7 +224,6 @@ partial class WinHelper {
         deleteFile=null;
         try{
             if(playingFile==path)StopPlayback();
-            CancelVoiceJob(path);
             File.Delete(path);File.Delete(Path.ChangeExtension(path,".txt"));expandedVoices.Remove(path);
             attached.Remove(Path.GetFileName(path));DrawChips();
         }catch{VoiceNotice("删除失败");}
@@ -272,30 +250,20 @@ partial class WinHelper {
     async void BeginVoice(){
         if(recording!=null||quitting)return;
         badgeOpen=false;StopPlayback();var capture=new VoiceCapture();recording=capture;finishing=discardRecording=false;
-        string part=null;
         try{
             Directory.CreateDirectory(RecordingDir);
             DateTime started=DateTime.Now;elapsedVoice.Restart();DrawBadge();ReloadVoices();
+            capture.Start();
+
+            byte[] wav=await capture.Done;
+            if(discardRecording||quitting)return;
+            if(wav.Length<6200){VoiceNotice("录音太短或没有声音");return;}
             var path=Path.Combine(RecordingDir,started.ToString("yyyy-MM-dd_HH-mm-ss-fff",System.Globalization.CultureInfo.InvariantCulture)+".wav");
-            part=path+"."+Guid.NewGuid().ToString("N")+".part";
-            capture.Start(part);
-            try{if(VoiceTextAvailable())VoiceText.Warm();}catch{}
+            AtomicFile.Write(path,wav);
 
-            long size=await capture.Done;
-            if(discardRecording||quitting){try{if(File.Exists(part))File.Delete(part);}catch{}return;}
-            if(size<6200){try{if(File.Exists(part))File.Delete(part);}catch{}VoiceNotice("录音太短或没有声音");return;}
-            File.Move(part,path);
-            part=null;
-            if(VoiceTextAvailable())EnqueueVoice(path);
-
-        }catch(Exception ex){
-
-            RunLog.Error("录音失败",ex);VoiceNotice(ex is IOException?"无法保存录音":"无法录音，请检查默认播放设备");
-        }
+        }catch(Exception ex){RunLog.Error("录音失败",ex);VoiceNotice(ex is IOException?"无法保存录音":"无法录音，请检查默认播放设备");}
         finally{
-            elapsedVoice.Stop();recording=null;finishing=false;
-            try{capture.Dispose();}catch(Exception ex){RunLog.Error("结束录音失败",ex);}
-            if(part!=null)try{File.Delete(part);}catch(IOException){}catch(UnauthorizedAccessException){}
+            elapsedVoice.Stop();recording=null;finishing=false;capture.Dispose();
             if(!quitting){DrawBadge();ReloadVoices();if(exitAfterRecording){exitAfterRecording=false;ExitApp();}}
         }
     }
@@ -306,45 +274,8 @@ partial class WinHelper {
         if(discard)discardRecording=true;
         finishing=true;UpdateRecordControl();recording.Stop();
     }
-    void CancelVoiceJob(string path){
-        if(runningFile==path&&speechCancel!=null)speechCancel.Cancel();
-        int n=voiceJobs.Count;
-        for(int i=0;i<n;i++){
-            string f=voiceJobs.Dequeue();
-            if(f!=path)voiceJobs.Enqueue(f);
-        }
-        ReloadVoices();
-    }
-    async void EnqueueVoice(string path,bool replace=false){
-        if(voiceJobs.Contains(path)||runningFile==path||!File.Exists(path)||(!replace&&File.Exists(Path.ChangeExtension(path,".txt"))))return;
-        voiceJobs.Enqueue(path);
-        if(speechCancel!=null){ReloadVoices();return;}
-        while(!quitting&&voiceJobs.Count>0){
-            var f=voiceJobs.Dequeue();if(!File.Exists(f))continue;
-            runningFile=f;
-            using(var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(15))){
-                speechCancel=cancel;DrawBadge();ReloadVoices();
-                try{
-                    var data=await Task.Run(()=>File.ReadAllBytes(f));
-                    var value=await VoiceText.ConvertSpeech(data,cancel.Token);
-                    if(!quitting&&!cancel.IsCancellationRequested&&File.Exists(f)){
-                        if(!String.IsNullOrWhiteSpace(value)){
-                            string output=Path.ChangeExtension(f,".txt");
-                            cancel.Token.ThrowIfCancellationRequested();
-                            AtomicFile.WriteText(output,value);
-                            expandedVoices.Add(f);
-                            if(attached.Contains(Path.GetFileName(f)))DrawChips();
-                        }
-                        else VoiceNotice("录音已保存，未识别到语音");
-                    }
-                }catch(Exception ex){if(!cancel.IsCancellationRequested&&!quitting){RunLog.Error("转写失败",ex);VoiceNotice("音频已保存，转写失败，可重试");}}
-                finally{speechCancel=null;runningFile=null;if(!quitting){DrawBadge();ReloadVoices();}}
-            }
-        }
-    }
     void CloseVoice(){
-        EndVoice(true);if(speechCancel!=null)speechCancel.Cancel();VoiceText.Release();
+        EndVoice(true);
         if(voiceBadge!=null)voiceBadge.Close();StopPlayback();
     }
 }
-

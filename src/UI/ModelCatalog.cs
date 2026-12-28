@@ -28,6 +28,7 @@ static partial class Connection {
         var result=new List<Endpoint>();
         foreach(var e in saved){
             Normalize(e);
+            if(String.IsNullOrEmpty(e.ProviderId))throw new InvalidDataException();
             var found=result.Find(x=>SameProvider(x,e));
             if(found==null)result.Add(e);
             else found.Models=found.Models.Concat(e.Models).Distinct(StringComparer.Ordinal).ToList();
@@ -36,12 +37,12 @@ static partial class Connection {
         return result[0];
     }
     static Endpoint Snapshot(Endpoint e){
-        return new Endpoint{Label=e.Label,Protocol=e.Protocol,Url=e.Url,Key=e.Key,TestCode=e.TestCode,Model=e.Preferred,Models=e.Models};
+        return new Endpoint{ProviderId=e.ProviderId,Label=e.Label,Protocol=e.Protocol,Url=e.Url,Key=e.Key,TestCode=e.TestCode,Model=e.Preferred,Models=e.Models};
     }
     static void Persist(List<Endpoint> next){
         if(next.Count==0)throw new ApplicationException("请先添加另一个供应商。");
         var root=Snapshot(next[0]);
-        var raw=json.Serialize(new{root.Protocol,root.Url,root.Key,root.Model,root.Models,root.Label,root.TestCode,
+        var raw=json.Serialize(new{root.ProviderId,root.Protocol,root.Url,root.Key,root.Model,root.Models,root.Label,root.TestCode,
             Saved=next.Skip(1).Select(Snapshot).ToArray()});
         Directory.CreateDirectory(Endpoint.Root);
         AtomicFile.Write(FileName,ProtectedData.Protect(Encoding.UTF8.GetBytes(raw),null,DataProtectionScope.CurrentUser));
@@ -49,6 +50,7 @@ static partial class Connection {
     }
     internal static void StoreProfile(Endpoint e,Endpoint original){
         Normalize(e);
+        e.ProviderId=original!=null&&SameProvider(original,e)?original.ProviderId:Guid.NewGuid().ToString("N");
         var next=new List<Endpoint>(groups);
         int idx=original==null?-1:next.IndexOf(original);
         if(original!=null&&idx<0)throw new ApplicationException("连接已更改，请重新打开。");
@@ -72,6 +74,7 @@ static partial class Connection {
     internal static void Remove(Endpoint e){
         var next=new List<Endpoint>(groups);
         if(!next.Remove(e))throw new InvalidOperationException();
+        if(next.Count==0){File.Delete(FileName);groups=next;Endpoint.Active=null;return;}
         Persist(next);
         if(Endpoint.Active==e)Activate(groups[0],groups[0].Preferred);
     }

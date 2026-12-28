@@ -11,6 +11,7 @@ using Map=System.Collections.Generic.Dictionary<string,object>;
 sealed partial class Endpoint {
     public string Protocol,Url,Key,Model;
     public bool TestCode;
+    public string ProviderId {get;set;}
     public List<string> Models {get;set;}
     public string Label {get;set;}
     internal string Preferred;
@@ -19,7 +20,7 @@ sealed partial class Endpoint {
     #if FLOAT_TEST
     public static readonly string Root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());
 #else
-    public static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FloatingPoint.Public");
+    public static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WinHelper","ModelProviders");
  #endif
     static readonly HttpClient client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromMinutes(6)};
     static readonly HttpClient local=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false}){Timeout=TimeSpan.FromMinutes(6)};
@@ -56,12 +57,9 @@ sealed partial class Endpoint {
         bool vision=false;var messages=new List<object>();
         if(!gem&&!ant&&!Responses)messages.Add(new{role="system",content=system});
         foreach(var raw in history){
-            var typed=raw as ChatMessage;
-            var row=typed==null?json.DeserializeObject(json.Serialize(raw)):null;
-            string role=typed==null?(string)Get(row,"role"):typed.role;
-            string text=typed==null?(string)Get(row,"content"):typed.content;
-            var photo=typed as ChatImageMessage;
-            var imgs=photo==null?Get(row,"images") as object[]:photo.images;
+            var row=json.DeserializeObject(json.Serialize(raw));
+            string role=(string)Get(row,"role"),text=(string)Get(row,"content");
+            var imgs=Get(row,"images") as object[];
             if(oll){vision|=imgs!=null&&imgs.Length>0;messages.Add(raw);continue;}
             var parts=new List<object>();
             if(imgs!=null&&imgs.Length>0)vision=true;
@@ -91,10 +89,7 @@ sealed partial class Endpoint {
         }else if(!gem&&!ant&&!oll){
             bool enabled=effort!="auto"&&effort!="off";
             if(Address().Host=="api.deepseek.com"||Model.StartsWith("deepseek-v4",StringComparison.OrdinalIgnoreCase))
-            {
                 body["thinking"]=new{type=enabled?"enabled":"disabled"};
-                if(enabled&&Model==LocalChat.Flash)body["reasoning_effort"]=effort;
-            }
             else if(enabled)body["reasoning_effort"]=effort;
             else if(Model.StartsWith("gpt-5.",StringComparison.OrdinalIgnoreCase)&&!Model.Contains("pro"))body["reasoning_effort"]="none";
         }

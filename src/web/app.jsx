@@ -125,7 +125,6 @@ bridge.addEventListener('message',({data:p})=>{
  if(p.op==='reset'){getSelection()?.removeAllRanges();generation=p.id;rows=p.rows;following=true}
  else if(p.id!==generation)return;
  if(p.op==='append'){rows=rows.concat([p.row]);if(p.row.mine){getSelection()?.removeAllRanges();following=true}}
- if(p.op==='delta'&&rows.length&&p.index===rows.length-1){const prev=rows[rows.length-1];rows=rows.slice(0,-1).concat([{...prev,text:(prev.text||'')+(p.chunk||'')}])}
  if(p.op==='update'&&rows.length&&p.index===rows.length-1)rows=rows.slice(0,-1).concat([p.row]);
  if(p.ink){
    const style=document.body.style

@@ -77,15 +77,15 @@ partial class WinHelper{
                 var lines=new StackPanel();
                 var nameLine=Label(RecordingTitle(f)+"   "+AudioDuration(f),11,Ink,true);
                 lines.Children.Add(nameLine);
-                bool wait=runningFile==path||voiceJobs.Contains(path);
-                var sample=Label(ready?text.Replace('\n',' ').Replace('\r',' '):wait?"转写中…":"点击转文字",12);
+                
+                var sample=Label(ready?text.Replace('\n',' ').Replace('\r',' '):"仅可试听",12);
                 sample.TextWrapping=TextWrapping.NoWrap;sample.TextTrimming=TextTrimming.CharacterEllipsis;sample.Foreground=ChatInk;
                 lines.Children.Add(sample);
                 var mark=Label(selected?"✓":ready?"○":"",15,Ink,true);mark.Width=20;mark.TextAlignment=TextAlignment.Center;
                 var target=new Border{Child=Row(mark,lines),Cursor=Cursors.Hand,Background=Brushes.Transparent};
                 target.MouseLeftButtonUp+=(o,e)=>{
                     e.Handled=true;
-                    if(!ready){if(!wait)EnqueueVoice(path);return;}
+                    if(!ready)return;
                     if(!chosen.Remove(name))chosen.Add(name);
                     mark.Text=chosen.Contains(name)?"✓":"○";choiceStatus.Text="已选 "+chosen.Count;
                 };
