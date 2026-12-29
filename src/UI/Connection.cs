@@ -160,7 +160,7 @@ static partial class Connection {
         // Advanced compatibility expander
         var advPanel=new StackPanel{Margin=new Thickness(4,6,4,4)};
         var allowHttpCheck=new CheckBox{Content="允许自定义非 HTTPS 地址（局域网/本机已默认允许）",Margin=new Thickness(0,2,0,6),FontSize=12};
-        var autoOllamaCheck=new CheckBox{Content="本机 Ollama 未启动时自动降权启动 ollama serve",Margin=new Thickness(0,0,0,8),FontSize=12};
+        var autoOllamaCheck=new CheckBox{Content="本机 Ollama / LM Studio 未启动时自动降权拉起（默认关闭）",Margin=new Thickness(0,0,0,8),FontSize=12};
         advPanel.Children.Add(allowHttpCheck);
         advPanel.Children.Add(autoOllamaCheck);
 
@@ -295,7 +295,9 @@ static partial class Connection {
                 CheckKey(old,e);
                 using(var cts=CancellationTokenSource.CreateLinkedTokenSource(stop.Token)){
                     cts.CancelAfter(TimeSpan.FromSeconds(15));
-                    if(e.EffectiveProtocol=="Ollama"&&e.AutoStartLocal)await OllamaRuntime.Ensure(e.BaseAddress(),cts.Token);
+                    var rootUri=e.BaseAddress();
+                    bool isStudio=e.EffectiveProtocol!="Ollama"&&!e.CloudRelay&&rootUri.IsLoopback&&(e.Protocol=="LM Studio"||e.Protocol=="LM Studio (Responses)"||rootUri.Port==1234);
+                    if((e.EffectiveProtocol=="Ollama"||isStudio)&&e.AutoStartLocal)await OllamaRuntime.Ensure(rootUri,cts.Token,isStudio);
                     var ids=await e.ListModels(cts.Token);
                     if(ticket==revision&&!stop.IsCancellationRequested)fillModels(ids);
                 }

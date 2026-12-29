@@ -435,6 +435,155 @@ class ProductTests {
         Check(lmsCaps=="文本 · 识图 · 思考","LM Studio CapabilityLabel parsing");
     }
 
+    static async Task TestUpstreamRegressions(){
+        // 1. Bootstrap InitialTint fallback & saved color
+        string bootDir=Path.Combine(AppPaths.Root,"boot-test-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(bootDir);
+        try{
+            Check(Bootstrap.InitialTint(bootDir)==unchecked((int)0xff4285F4),"Bootstrap InitialTint fallback color");
+            File.WriteAllText(Path.Combine(bootDir,"colors.txt"),"#5B866E\n#01FFFFFF");
+            Check(Bootstrap.InitialTint(bootDir)==unchecked((int)0xff5b866e),"Bootstrap InitialTint saved color");
+        }finally{try{Directory.Delete(bootDir,true);}catch{}}
+
+        // 2. RunLog encryption at rest, redaction, ThinkingTrace chunk-boundary redaction, and 9-day expiry
+        RunLog.Initialize(AppPaths.Root);
+        RunLog.Clear();
+        var log=new RunLog();
+        log.Add("异常测试","Authorization: Bearer fake-secret-123");
+        var entry=RunLog.Recent().Find(x=>x.key==log.id);
+        Check(entry!=null&&!RunLog.Read(entry)[0].Contains("fake-secret"),"RunLog redacts Bearer token");
+        string logPath=Path.Combine(AppPaths.Root,"RunLogs",log.id+".flog");
+        Check(File.Exists(logPath)&&!File.ReadAllText(logPath).Contains("异常测试"),"RunLog encrypted at rest");
+        var traceLog=new RunLog();
+        using(var trace=new RunLog.ThinkingTrace(traceLog,"测试")){
+            trace.Push(new string('a',3200)+"\nAuthorization: Bear");
+            trace.Push("er secret-test-123\nend-of-stream");
+        }
+        var traceLines=String.Join("",RunLog.Read(RunLog.Recent().Find(x=>x.key==traceLog.id)));
+        Check(traceLines.Contains(new string('a',3200))&&traceLines.Contains("end-of-stream")&&!traceLines.Contains("secret-test-123"),"RunLog ThinkingTrace long trace + split-chunk redaction");
+        File.SetLastWriteTimeUtc(logPath,DateTime.UtcNow.AddDays(-9));
+        Check(RunLog.Recent().Find(x=>x.key==log.id)==null,"RunLog 9-day expiry");
+
+        // 3. CodeCheck full boundary, repair, trace & missing-tool regression suite
+        string candidate="```python\nprint(int(input())*2)\n```";
+        string plan="输入样例\n2\n\n输出样例\n4";
+        string sample="{\"samples\":[{\"input\":[\"2\"],\"output\":[\"4\"]}]}";
+        var ok=CodeCheck.Samples("随便说点什么\r\n2\r\n结果\r\n4\r\n说明","python",sample);
+        Check(ok!=null&&ok.tests.Length==1&&ok.tests[0][0]=="2","CodeCheck verbatim data only");
+        Check(CodeCheck.Samples("2 \n4","c",sample)==null,"CodeCheck spaces preserved");
+        Check(CodeCheck.Samples("2\n40","c",sample)==null,"CodeCheck rejects partial line");
+        Check(CodeCheck.Samples("2\n5","java",sample)==null,"CodeCheck rejects invented result");
+        Check(CodeCheck.Samples("4\n2","java",sample)==null,"CodeCheck rejects reversed order");
+        Check(CodeCheck.Samples("2\n4","c","invalid")==null,"CodeCheck bad json");
+        var multi=CodeCheck.Samples("a\r\n b\r\nc\r\n2\r\n4","c","{\"samples\":[{\"input\":[\"a\",\" b\"],\"output\":[\"c\"]},{\"input\":[\"2\"],\"output\":[\"4\"]}]}");
+        Check(multi!=null&&multi.tests.Length==2&&multi.tests[0][0]=="a\r\n b","CodeCheck exact CRLF multiple samples");
+        var noInput=CodeCheck.Samples("无需输入\n输出示例\n中文","java","{\"samples\":[{\"input\":[],\"output\":[\"中文\"]}]}");
+        Check(noInput!=null&&noInput.tests[0][0]==""&&noInput.tests[0][1]=="中文","CodeCheck empty stdin");
+        Check(CodeCheck.Candidate("你好")==null&&CodeCheck.Candidate(candidate)==candidate,"CodeCheck routes code only");
+
+        var tool=new CodeCheck{Extract=audit=>Task.FromResult(sample)};
+        int runCount=0;
+        tool.Run=(p,code,ct)=>{
+            if(p.tests.Length==0)return Task.FromResult(new CodeCheck.Report{results=new string[0]});
+            return Task.FromResult(new CodeCheck.Report{results=new[]{++runCount==1?"6":"4\n"}});
+        };
+        string repaired=await tool.Verify(plan,candidate.Replace("*2","*3"),err=>Task.FromResult(candidate),CancellationToken.None);
+        Check(repaired==candidate&&runCount==2&&tool.Status.Contains("通过 1"),"CodeCheck automatic repair");
+        var repairEntry=RunLog.Recent().Find(x=>x.key==tool.Log.id);
+        Check(repairEntry!=null&&repairEntry.state=="通过","CodeCheck RunLog summary follows latest retry");
+        string repairTrace=String.Join("|",RunLog.Read(repairEntry));
+        Check(repairTrace.Contains("第 1 轮 · 用例 1 · 不匹配")&&repairTrace.Contains("第 2 轮 · 用例 1 · 通过")&&!repairTrace.Contains("print(int"),"CodeCheck repair trace omits raw code");
+
+        var uncertain=new CodeCheck{Extract=audit=>Task.FromResult(audit?"{}":sample)};
+        uncertain.Run=(p,code,ct)=>Task.FromResult(new CodeCheck.Report{results=p.tests.Length==0?new string[0]:new[]{"9"}});
+        int fixAttempts=0;
+        await uncertain.Verify(plan,candidate,e=>{fixAttempts++;return Task.FromResult(candidate);},CancellationToken.None);
+        Check(fixAttempts==0&&uncertain.Status.Contains("待确认"),"CodeCheck disputed example never drives repair");
+
+        tool.Run=(p,code,ct)=>Task.FromResult<CodeCheck.Report>(null);
+        await tool.Verify(plan,candidate,m=>Task.FromResult(""),CancellationToken.None);
+        Check(tool.Status.StartsWith("样例未测"),"CodeCheck runner unavailable");
+
+        // LocalCompiler missing-tool diagnostics across all 4 languages
+        var missingTool=new CodeCheck{Run=(pl,code,ct)=>LocalCompiler.Check(pl,code,ct,new RunLog(),null,t=>null)};
+        foreach(var lang in new[]{"java","c","cpp","python"}){
+            await missingTool.Verify("empty","```"+lang+"\nabc\n```",m=>Task.FromResult(""),CancellationToken.None);
+            Check(missingTool.Status.StartsWith("样例未测")&&missingTool.Status.Contains("未找到"),"LocalCompiler missing "+lang);
+        }
+
+        // 4. NativeJob sandbox limits: bounded 64 KiB stdout & hard timeout termination
+        string cmdExe=Path.Combine(Environment.SystemDirectory,"cmd.exe");
+        string limDir=Path.Combine(Path.GetTempPath(),"FloatLimTest-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(limDir);
+        try{
+            NativeJob.AllowLowWrites(limDir);
+            using(var job=new NativeJob()){
+                var flood=job.Execute(cmdExe,"/c for /L %i in (1,1,4000) do @echo AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",limDir,"",5000,CancellationToken.None);
+                Check(flood.limit!=null&&flood.limit.Contains("输出超过")&&flood.stdout.Length<=65536,"NativeJob 64 KiB stdout bound");
+            }
+            using(var job=new NativeJob()){
+                var slow=job.Execute(cmdExe,"/c ping -n 10 127.0.0.1 >nul",limDir,"",300,CancellationToken.None);
+                Check(slow.limit!=null&&slow.limit.Contains("超时"),"NativeJob timeout enforcement");
+            }
+        }finally{try{Directory.Delete(limDir,true);}catch{}}
+
+        // 5. TypeProfile & ClipboardTyper regression suite
+        var tp=new TypeProfile();
+        tp.Load(new[]{"cpm=3000","keys=1","human=1","code=1"});
+        Check(tp.speed==3000&&tp.keys&&tp.code&&tp.human,"TypeProfile load");
+        var tp2=new TypeProfile();
+        tp2.Load(tp.Serialize().Split('\n'));
+        Check(tp2.Serialize()==tp.Serialize(),"TypeProfile serialize roundtrip");
+        Check(tp.Prepare("```java\r\n  class A {}\r\n```")=="class A {}","TypeProfile Java code formatting");
+        Check(tp.Prepare("```python\nif True:\n    pass\n```").Contains("    pass"),"TypeProfile Python indentation preserved");
+        tp.code=false;tp.speed=6000;tp.human=false;
+        Check(tp.Prepare("  A\r\n  B")=="  A\n  B","TypeProfile preserves normal indentation");
+        Check(ClipboardTyper.Encode("P",false,IntPtr.Zero,false)[0].flags==4,"ClipboardTyper text mode uppercase P");
+        Check(ClipboardTyper.Encode("😀",false,IntPtr.Zero,false).Length==4,"ClipboardTyper UTF-16 surrogate pair");
+        var typed=new StringBuilder();
+        string playRes=await Task.Run(()=>ClipboardTyper.Play("中P😀",tp,CancellationToken.None,()=>true,x=>{typed.Append(x);return true;},n=>{}));
+        Check(playRes=="已完成"&&typed.ToString()=="中P😀","ClipboardTyper Play output");
+        int emitted=0;
+        playRes=await Task.Run(()=>ClipboardTyper.Play("abc",tp,CancellationToken.None,()=>emitted==0,x=>{emitted++;return true;},n=>{}));
+        Check(playRes=="已停止"&&emitted==1,"ClipboardTyper stops on focus change");
+        using(var cancelled=new CancellationTokenSource()){
+            cancelled.Cancel();
+            Check(ClipboardTyper.Play("a",tp,cancelled.Token,()=>true,x=>{emitted++;return true;},n=>{})=="已停止"&&emitted==1,"ClipboardTyper respects pre-cancelled token");
+        }
+
+        // 6. DialogueBuffer & ConversationStore atomic replacement & history isolation
+        var buf=new DialogueBuffer();
+        buf.Restore(new[]{
+            new WinHelper.Imported{mine=true,text="a"},
+            new WinHelper.Imported{text="ok"},
+            new WinHelper.Imported{mine=true,text="u"},
+            new WinHelper.Imported{text="part",incomplete=true}
+        });
+        int omitted;
+        Check(buf.Count==1&&buf.Select(200,out omitted).Count==2,"DialogueBuffer excludes incomplete turn");
+        Check(buf.Select(1,out omitted).Count==0&&omitted==1,"DialogueBuffer trims pair on low budget");
+        Check(buf.Select(200,out omitted).Count==2,"DialogueBuffer trim is reversible");
+        var legacyConv=new WinHelper.Conversation{oneShot=true};
+        legacyConv.rows.Add(new WinHelper.Imported{mine=true,text="before"});
+        Check(legacyConv.ContextRows().Count==0,"Conversation legacy oneShot isolation");
+        legacyConv.rows.Add(new WinHelper.Imported{mine=true,text="after"});
+        Check(legacyConv.ContextRows().Count==1&&legacyConv.ContextRows()[0].text=="after","Conversation new context row");
+        var store=new ConversationStore(AppPaths.ConversationsDir);
+        var atomicConv=new WinHelper.Conversation{id=Guid.NewGuid().ToString(),title="before"};
+        store.Save(atomicConv);atomicConv.title="after";store.Save(atomicConv);
+        Check(store.Read(store.FileFor(atomicConv.id)).title=="after","ConversationStore atomic replacement");
+        Check(Directory.GetFiles(AppPaths.ConversationsDir,"*.tmp").Length==0,"ConversationStore zero leftover .tmp files");
+        store.Delete(atomicConv.id);
+
+        // 7. OllamaRuntime concurrency deduplication & loopback policy
+        int starts=0;
+        Func<CancellationToken,Task<bool>> chk=t=>Task.FromResult(starts>0);
+        Func<CancellationToken,Task> launch=t=>{starts++;return Task.FromResult(0);};
+        await Task.WhenAll(OllamaRuntime.StartOnce(chk,launch,CancellationToken.None),OllamaRuntime.StartOnce(chk,launch,CancellationToken.None));
+        Check(starts==1,"OllamaRuntime StartOnce deduplicates concurrent calls");
+        Check(!OllamaRuntime.Managed(new Uri("https://example.org/api"))&&OllamaRuntime.Managed(new Uri("http://127.0.0.1:11434/api")),"OllamaRuntime Managed loopback only");
+    }
+
     [STAThread] static int Main(){
         try{
             ChatLibraries.Init();
@@ -443,6 +592,7 @@ class ProductTests {
             TestAllFiveProtocolsAndThinking().GetAwaiter().GetResult();
             TestRetryAndRedirectSafety().GetAwaiter().GetResult();
             TestNativeDocxAudioAndStore();
+            TestUpstreamRegressions().GetAwaiter().GetResult();
             Console.WriteLine("ALL "+passed+" TESTS PASSED");
             return 0;
         }catch(Exception ex){

@@ -259,11 +259,12 @@ sealed partial class Endpoint {
             }
         }
 
-        if(oll&&AutoStartLocal&&baseUri.IsLoopback){
+        bool isStudio=!oll&&!CloudRelay&&baseUri.IsLoopback&&(Protocol=="LM Studio"||Protocol=="LM Studio (Responses)"||baseUri.Port==1234);
+        if((oll||isStudio)&&AutoStartLocal&&baseUri.IsLoopback&&!CloudRelay){
 #if FLOAT_TEST
             if(TestClient==null)
 #endif
-            await OllamaRuntime.Ensure(baseUri,token);
+            await OllamaRuntime.Ensure(baseUri,token,isStudio);
         }
 
         bool enabled=effort!="auto"&&effort!="off"&&!String.IsNullOrEmpty(effort);
