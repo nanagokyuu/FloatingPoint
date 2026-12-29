@@ -1,6 +1,6 @@
 ﻿# 浮点 · FloatingPoint（独立高兼容版 v2.3.0）
 
-Windows x64 桌面悬浮 AI 助手，面向**本地推理优先**与**管理员特权窗口穿透场景**深度重构。支持无焦点/标准双输入模式、跨 UIPI 拖拽图片与文档、Per-Monitor V2 多屏适配、系统/麦克风双源录音与分段 API 转写、自定义全局快捷键、模拟打字以及默认关闭的低完整性代码验证沙箱。
+Windows 桌面悬浮 AI 助手（提供 **x64** 与 **ARM64** 原生安装包/便携包），面向**本地推理优先**与**管理员特权窗口穿透场景**深度重构。支持无焦点/标准双输入模式、跨 UIPI 拖拽图片与文档、Per-Monitor V2 多屏适配、系统/麦克风双源录音与分段 API 转写、自定义全局快捷键、模拟打字以及默认关闭的低完整性代码验证沙箱。
 
 ## 核心特性
 
@@ -21,16 +21,19 @@ Windows x64 桌面悬浮 AI 助手，面向**本地推理优先**与**管理员�
 
 ## 安装与卸载
 
-- **推荐安装包**（`FloatingPoint-Setup.exe`）：自动提权安装至 `%ProgramFiles%\FloatingPoint`，创建桌面与开始菜单快捷方式，并注册标准“应用和功能”卸载项（支持免 UAC 开机自启）。
-- **便携压缩包**（`FloatingPoint-win-x64.zip`）：完整解压后运行 `浮点.exe`。
+Release 同时提供 **x64** 与 **ARM64**（Windows 11 ARM64 原生 `.NET Framework 4.8.1` + 原生 ARM64 `WebView2Loader.dll`）两种架构：
+
+- **推荐安装包**（`FloatingPoint-Setup-win-x64.exe` / `FloatingPoint-Setup-win-arm64.exe`）：自动提权安装至 `%ProgramFiles%\FloatingPoint`，创建桌面与开始菜单快捷方式，并注册标准“应用和功能”卸载项（支持免 UAC 开机自启）。
+- **便携压缩包**（`FloatingPoint-win-x64.zip` / `FloatingPoint-win-arm64.zip`）：完整解压后运行 `浮点.exe`。
+- **架构说明**：ARM64 原生版默认使用「标准焦点输入」直接对接 Windows 原生 ARM64 输入法，不包含 x64 专用的旧版内置 Rime DLL，体积更精简。
 - **数据目录**：`%LOCALAPPDATA%\FloatingPoint`（右键浮点 → 其他 → 可一键导入旧版 `WinHelper` / `FloatingPoint.Public` 数据）。
 
 ## 构建与测试
 
-在 Windows x64 安装 .NET Framework 4.8 与 PowerShell 7，运行：
+在 Windows 安装 .NET Framework 4.8 与 PowerShell 7，运行：
 
 ```powershell
 pwsh -File ./Package.ps1
 ```
 
-产物输出在 `dist/` 目录（`FloatingPoint-Setup.exe`、`FloatingPoint-win-x64.zip`、`SHA256SUMS.txt`）。
+默认同时构建并校验 `win-x64` 与 `win-arm64` 两个架构，产物输出在 `dist/` 目录（`FloatingPoint-Setup-win-x64.exe`、`FloatingPoint-win-x64.zip`、`FloatingPoint-Setup-win-arm64.exe`、`FloatingPoint-win-arm64.zip`、`SHA256SUMS.txt`）。

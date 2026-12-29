@@ -53,6 +53,12 @@ partial class WinHelper {
     bool Composing {get{return pinyin.Preedit.Length>0;}}
     bool EnsurePinyin(){
         if(imeReady)return true;
+        string rimePath=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"native","Pinyin","rime.dll");
+        if(!System.IO.File.Exists(rimePath)){
+            chinese=false;UpdateLanguage();
+            Notice("当前版本未内置 Rime 拼音（如 ARM64 原生版），请使用标准焦点输入与系统输入法");
+            return false;
+        }
         try{pinyin.Start(folder);imeReady=true;return true;}
         catch(Exception){
             pinyin.Dispose();chinese=false;UpdateLanguage();
