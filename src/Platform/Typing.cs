@@ -45,6 +45,7 @@ sealed class KeyHook
     readonly object gate = new object();
     readonly HashSet<int> held = new HashSet<int>();   // swallowed keys still down; hook thread only
     int thread;
+    System.Threading.Tasks.TaskCompletionSource<bool> starting;
     IntPtr keyHook, mouseHook;
     readonly KeyProc keyProc;
     readonly MouseProc mouseProc;
@@ -53,50 +54,82 @@ sealed class KeyHook
 
     public bool Start()
     {
+        System.Threading.Tasks.TaskCompletionSource<bool> ready;
+        bool needSpawn = false;
         lock (gate) {
             active = true;
             if (thread != 0) return true;
-            var ready = new System.Threading.Tasks.TaskCompletionSource<bool>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+            if (starting != null) {
+                ready = starting;
+            } else {
+                ready = new System.Threading.Tasks.TaskCompletionSource<bool>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+                starting = ready;
+                needSpawn = true;
+            }
+        }
+        if (needSpawn) {
             var t = new Thread(() => Run(ready)) { IsBackground = true, Name = "WinHelperKeys" };
             t.Start();
-            bool ok = ready.Task.Wait(3000) && ready.Task.Result;
-            if (!ok) active = false;
-            return ok;
         }
+        bool ok = ready.Task.Wait(3000) && ready.Task.Result;
+        if (!ok) {
+            lock (gate) {
+                if (starting == ready) starting = null;
+                if (thread == 0) active = false;
+            }
+        }
+        return ok;
     }
 
     // Keys pressed while typing stay swallowed until released, so other apps never see a lone key-up.
     public void Stop()
     {
-        active = false;
-        lock (gate) { if (thread != 0) PostThreadMessage(thread, Check, IntPtr.Zero, IntPtr.Zero); }
+        lock (gate) {
+            active = false;
+            if (thread != 0) PostThreadMessage(thread, Check, IntPtr.Zero, IntPtr.Zero);
+        }
     }
 
     void Run(System.Threading.Tasks.TaskCompletionSource<bool> ready)
     {
-        var module = GetModuleHandle(null);
-        keyHook = SetWindowsHookEx(13, keyProc, module, 0);
-        mouseHook = SetWindowsHookEx(14, mouseProc, module, 0);
-        bool ok = keyHook != IntPtr.Zero && mouseHook != IntPtr.Zero;
+        IntPtr kh = IntPtr.Zero, mh = IntPtr.Zero;
         bool shouldRun = false;
-        lock (gate) {
-            if (ok && active) { thread = GetCurrentThreadId(); shouldRun = true; }
-            else ok = false;
-        }
-        ready.TrySetResult(ok);
-        if (shouldRun) {
-            Msg m;
-            while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {
-                if (m.message != Check) continue;
-                bool quit = false;
-                lock (gate) { if (!active && held.Count == 0) { thread = 0; quit = true; } }
-                if (quit) break;
+        try {
+            var module = GetModuleHandle(null);
+            kh = SetWindowsHookEx(13, keyProc, module, 0);
+            mh = SetWindowsHookEx(14, mouseProc, module, 0);
+            bool ok = kh != IntPtr.Zero && mh != IntPtr.Zero;
+            lock (gate) {
+                if (starting == ready) starting = null;
+                if (ok && active) {
+                    keyHook = kh;
+                    mouseHook = mh;
+                    thread = GetCurrentThreadId();
+                    shouldRun = true;
+                } else {
+                    ok = false;
+                }
             }
+            ready.TrySetResult(ok);
+            if (shouldRun) {
+                Msg m;
+                while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {
+                    if (m.message != Check) continue;
+                    bool quit = false;
+                    lock (gate) { if (!active && held.Count == 0) { thread = 0; quit = true; } }
+                    if (quit) break;
+                }
+            }
+        } finally {
+            ready.TrySetResult(false);
+            if (kh != IntPtr.Zero) UnhookWindowsHookEx(kh);
+            if (mh != IntPtr.Zero) UnhookWindowsHookEx(mh);
+            lock (gate) {
+                if (keyHook == kh) keyHook = IntPtr.Zero;
+                if (mouseHook == mh) mouseHook = IntPtr.Zero;
+            }
+            held.Clear();
         }
-        if (keyHook != IntPtr.Zero) UnhookWindowsHookEx(keyHook);
-        if (mouseHook != IntPtr.Zero) UnhookWindowsHookEx(mouseHook);
-        keyHook = mouseHook = IntPtr.Zero;
-        held.Clear();
     }
 
     static bool Modifier(int vk) { return vk == 0x10 || vk == 0x11 || (vk >= 0xA0 && vk <= 0xA3); }
@@ -197,8 +230,12 @@ partial class WinHelper
     void LoadInputMode()
     {
         try {
-            if (System.IO.File.Exists(InputModeFile))
+            if (System.IO.File.Exists(InputModeFile)) {
                 standardInput = System.IO.File.ReadAllText(InputModeFile).Trim() == "standard";
+            } else {
+                string rime = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "native", "Pinyin", "rime.dll");
+                standardInput = !System.IO.File.Exists(rime);
+            }
         } catch { standardInput = false; }
     }
     bool SaveInputMode(bool standard)

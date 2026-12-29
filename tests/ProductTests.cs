@@ -53,6 +53,20 @@ class ProductTests {
         Check(!StartupTask.IsDirectoryProtected(Path.GetTempPath()),"StartupTask blocks user-writable dir");
         string prog=Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         if(Directory.Exists(prog))Check(StartupTask.IsDirectoryProtected(prog),"StartupTask accepts Program Files ACL");
+
+        // KeyHook.Start()/Stop() must not deadlock and must complete well under the 3s timeout
+        var hook=new KeyHook();
+        try{
+            for(int i=0;i<3;i++){
+                var sw=System.Diagnostics.Stopwatch.StartNew();
+                bool started=hook.Start();
+                sw.Stop();
+                Check(started&&sw.ElapsedMilliseconds<1000,"KeyHook.Start() succeeds without deadlock ("+sw.ElapsedMilliseconds+"ms, round "+(i+1)+")");
+                Check(hook.Start(),"KeyHook.Start() re-entrant while active");
+                hook.Stop();
+                Thread.Sleep(30);
+            }
+        }finally{hook.Stop();}
     }
 
     static void TestUrlAndNetworkPolicy(){
