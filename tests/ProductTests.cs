@@ -230,6 +230,78 @@ class ProductTests {
         try{await eRedir.Send("sys",new List<object>{DialogueBuffer.User("hi",null)},16,"off",delegate{},CancellationToken.None);}
         catch(ApplicationException ex){blocked=ex.Message.Contains("跨源重定向");}
         Check(blocked,"Cross-origin 307 redirect blocked");
+
+        // 4. Universal thinking=off enforcement across local & cloud engines + mode-isolated downgrade
+        // 4a. Local LM Studio / llama.cpp / Strata sends both chat_template_kwargs.enable_thinking=false & reasoning_effort=none
+        var hLocalOff=new MockHandler((req,body)=>{
+            Check(body.Contains("\"enable_thinking\":false")&&body.Contains("\"reasoning_effort\":\"none\""),"Local OpenAI off overrides both knobs");
+            return Sse("data: {\"choices\":[{\"delta\":{\"content\":\"FAST\"}}]}\n\ndata: [DONE]");
+        });
+        var eLocalOff=new Endpoint{ProviderId="p-lms-off",Protocol="OpenAI",Url="http://127.0.0.1:1234/v1",Model="qwen3-30b",TestClient=new HttpClient(hLocalOff)};
+        Check(await eLocalOff.Send("sys",new List<object>{DialogueBuffer.User("hi",null)},16,"off",delegate{},CancellationToken.None)=="FAST","LM Studio / llama.cpp explicit thinking off");
+
+        // 4b. Strict local engine rejecting chat_template_kwargs retries keeping reasoning_effort=none and caches only chat_template_kwargs:off
+        var hStrictLocal=new MockHandler((req,body)=>{
+            if(body.Contains("chat_template_kwargs"))
+                return new HttpResponseMessage(HttpStatusCode.BadRequest){Content=new StringContent("{\"error\":{\"message\":\"unknown field chat_template_kwargs\"}}",Encoding.UTF8,"application/json")};
+            Check(body.Contains("\"reasoning_effort\":\"none\""),"Strict local keeps reasoning_effort=none after stripping chat_template_kwargs");
+            return Sse("data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]");
+        });
+        var eStrictLocal=new Endpoint{ProviderId="p-strict-local",Protocol="OpenAI",Url="http://127.0.0.1:1234/v1",Model="gpt-oss",TestClient=new HttpClient(hStrictLocal)};
+        Check(await eStrictLocal.Send("sys",new List<object>{DialogueBuffer.User("hi",null)},16,"off",delegate{},CancellationToken.None)=="OK"&&hStrictLocal.Calls==2,"Strict local strips chat_template_kwargs once");
+        Check(await eStrictLocal.Send("sys",new List<object>{DialogueBuffer.User("hi",null)},16,"off",delegate{},CancellationToken.None)=="OK"&&hStrictLocal.Calls==3,"Strict local caches chat_template_kwargs:off");
+
+        // 4c. LM Studio / OpenAI Responses explicit reasoning.effort=none
+        var hRespOff=new MockHandler((req,body)=>{
+            Check(body.Contains("\"reasoning\":{\"effort\":\"none\"}"),"Responses API explicit reasoning.effort=none");
+            return Sse("data: {\"type\":\"response.output_text.delta\",\"delta\":\"R\"}");
+        });
+        var eRespOff=new Endpoint{ProviderId="p-resp-off",Protocol="LM Studio (Responses)",Url="http://127.0.0.1:1234/v1",Model="qwen3",TestClient=new HttpClient(hRespOff)};
+        Check(await eRespOff.Send("sys",new List<object>{DialogueBuffer.User("hi",null)},16,"off",delegate{},CancellationToken.None)=="R","LM Studio Responses thinking off");
+
+        // 4d. DashScope / SiliconFlow explicit enable_thinking=false/true
+        MockHandler hDash=null;
+        hDash=new MockHandler((req,body)=>{
+            bool expectOff=hDash.Calls==1;
+            Check(body.Contains(expectOff?"\"enable_thinking\":false":"\"enable_thinking\":true"),"DashScope enable_thinking toggle");
+            return Sse("data: {\"choices\":[{\"delta\":{\"content\":\"Q\"}}]}\n\ndata: [DONE]");
+        });
+        var eDash=new Endpoint{ProviderId="p-dash",Protocol="OpenAI",Url="https://dashscope.aliyuncs.com/compatible-mode/v1",Key="k",Model="qwen3-max",TestClient=new HttpClient(hDash)};
+        Check(await eDash.Send("sys",new List<object>{DialogueBuffer.User("hi",null)},16,"off",delegate{},CancellationToken.None)=="Q","DashScope thinking off");
+        Check(await eDash.Send("sys",new List<object>{DialogueBuffer.User("hi",null)},16,"high",delegate{},CancellationToken.None)=="Q","DashScope thinking on");
+
+        // 4e. Vercel AI Gateway / OpenRouter explicit reasoning={enabled:false,effort:none}
+        var hVercelOff=new MockHandler((req,body)=>{
+            Check(body.Contains("\"enabled\":false")&&body.Contains("\"effort\":\"none\""),"Vercel AI Gateway explicit reasoning off");
+            return Sse("data: {\"choices\":[{\"delta\":{\"content\":\"V\"}}]}\n\ndata: [DONE]");
+        });
+        var eVercelOff=new Endpoint{ProviderId="p-vercel-off",Protocol="OpenAI",Url="https://ai-gateway.vercel.sh/v1",Key="k",Model="anthropic/claude-sonnet-4",TestClient=new HttpClient(hVercelOff)};
+        Check(await eVercelOff.Send("sys",new List<object>{DialogueBuffer.User("hi",null)},16,"off",delegate{},CancellationToken.None)=="V","Vercel AI Gateway thinking off");
+
+        // 4f. Anthropic / Strata Anthropic explicit thinking.type=disabled
+        var hAntOff=new MockHandler((req,body)=>{
+            Check(body.Contains("\"thinking\":{\"type\":\"disabled\"}"),"Anthropic explicit thinking disabled");
+            return Sse("data: {\"delta\":{\"type\":\"text_delta\",\"text\":\"A\"}}\n\ndata: {\"type\":\"message_stop\"}");
+        });
+        var eAntOff=new Endpoint{ProviderId="p-ant-off",Protocol="Anthropic",Url="http://127.0.0.1:8080/v1",Model="qwen3",TestClient=new HttpClient(hAntOff)};
+        Check(await eAntOff.Send("sys",new List<object>{DialogueBuffer.User("hi",null)},16,"off",delegate{},CancellationToken.None)=="A","Anthropic / Strata Anthropic thinking off");
+
+        // 4g. Gemini thinkingBudget=0 on off; if Gemini Pro rejects budget=0, cache ONLY thinkingConfig:off so high STILL works!
+        var hGemIso=new MockHandler((req,body)=>{
+            if(body.Contains("\"thinkingBudget\":0"))
+                return new HttpResponseMessage(HttpStatusCode.BadRequest){Content=new StringContent("{\"error\":{\"message\":\"Thinking budget cannot be 0 for this model\"}}",Encoding.UTF8,"application/json")};
+            return Sse("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"G\"}]}}]}");
+        });
+        var eGemIso=new Endpoint{ProviderId="p-gem-iso",Protocol="Gemini",Url="https://generativelanguage.googleapis.com/v1beta",Key="k",Model="gemini-2.5-pro",TestClient=new HttpClient(hGemIso)};
+        Check(await eGemIso.Send("sys",new List<object>{DialogueBuffer.User("hi",null)},16,"off",delegate{},CancellationToken.None)=="G"&&hGemIso.Calls==2,"Gemini Pro rejects budget=0 and retries cleanly");
+        // Verify mode-isolation: high MUST still send thinkingConfig with includeThoughts!
+        bool highHadThinking=false;
+        var hGemHigh=new MockHandler((req,body)=>{
+            highHadThinking=body.Contains("\"thinkingBudget\":12288")&&body.Contains("\"includeThoughts\":true");
+            return Sse("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"GH\"}]}}]}");
+        });
+        eGemIso.TestClient=new HttpClient(hGemHigh);
+        Check(await eGemIso.Send("sys",new List<object>{DialogueBuffer.User("hi",null)},16,"high",delegate{},CancellationToken.None)=="GH"&&highHadThinking,"Gemini thinkingConfig:off cache does NOT poison high mode");
     }
 
     static void TestNativeDocxAudioAndStore(){

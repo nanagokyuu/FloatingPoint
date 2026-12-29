@@ -25,7 +25,8 @@ sealed partial class Endpoint {
     // Local engines first, followed by major cloud gateways (including Vercel AI Gateway).
     internal static readonly ProviderPreset[] Presets={
         new ProviderPreset{Name="Ollama",Protocol="Ollama",DefaultUrl="http://127.0.0.1:11434/api",IsLocal=true,Hint="本机或局域网 Ollama"},
-        new ProviderPreset{Name="LM Studio",Protocol="OpenAI",DefaultUrl="http://127.0.0.1:1234/v1",IsLocal=true,Hint="本机 LM Studio Server"},
+        new ProviderPreset{Name="LM Studio",Protocol="OpenAI",DefaultUrl="http://127.0.0.1:1234/v1",IsLocal=true,Hint="本机 LM Studio Chat Completions 接口"},
+        new ProviderPreset{Name="LM Studio (Responses)",Protocol="OpenAI Responses",DefaultUrl="http://127.0.0.1:1234/v1",IsLocal=true,Hint="本机 LM Studio Responses 接口（原生支持 reasoning.effort 精准开关思考）"},
         new ProviderPreset{Name="llama.cpp",Protocol="OpenAI",DefaultUrl="http://127.0.0.1:8080/v1",IsLocal=true,Hint="llama-server OpenAI 兼容接口"},
         new ProviderPreset{Name="Strata",Protocol="OpenAI",DefaultUrl="http://127.0.0.1:8080/v1",IsLocal=true,Hint="Strata 本地 MoE 引擎（OpenAI 接口）"},
         new ProviderPreset{Name="Strata (Anthropic)",Protocol="Anthropic",DefaultUrl="http://127.0.0.1:8080/v1",IsLocal=true,Hint="Strata Anthropic 兼容接口"},
@@ -60,7 +61,7 @@ sealed partial class Endpoint {
             case "Ollama":return "Ollama";
             case "Anthropic":case "Strata (Anthropic)":return "Anthropic";
             case "Gemini":return "Gemini";
-            case "OpenAI Responses":case "Sub2API · Responses":return "OpenAI Responses";
+            case "OpenAI Responses":case "LM Studio (Responses)":case "Sub2API · Responses":return "OpenAI Responses";
             default:return "OpenAI";
         }
     }
@@ -275,7 +276,7 @@ sealed partial class Endpoint {
     internal async Task<string> DescribeLocal(CancellationToken token){
         var root=BaseAddress();
         bool oll=EffectiveProtocol=="Ollama";
-        bool studio=!oll&&EffectiveProtocol=="OpenAI"&&root.AbsolutePath.TrimEnd('/')=="/v1"&&(Protocol=="LM Studio"||root.Port==1234);
+        bool studio=!oll&&(EffectiveProtocol=="OpenAI"||EffectiveProtocol=="OpenAI Responses")&&root.AbsolutePath.TrimEnd('/')=="/v1"&&(Protocol=="LM Studio"||Protocol=="LM Studio (Responses)"||root.Port==1234);
         if(!LocalService||String.IsNullOrWhiteSpace(Model)||(!oll&&!studio))return "";
         var json=new JavaScriptSerializer{MaxJsonLength=4194304};
         var uri=oll?new Uri(root.AbsoluteUri.TrimEnd('/')+"/show"):new Uri(root.GetLeftPart(UriPartial.Authority)+"/api/v1/models");

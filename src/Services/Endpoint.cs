@@ -182,6 +182,15 @@ sealed partial class Endpoint {
     static readonly object compatGate=new object();
     static readonly Dictionary<string,HashSet<string>> unsupportedByKey=new Dictionary<string,HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
+    internal static string CompatFlag(string field,bool isOff){
+        if(!isOff)return field;
+        switch(field){
+            case "thinkingConfig":case "thinking":case "reasoning_effort":
+            case "reasoning":case "chat_template_kwargs":case "enable_thinking":case "think":
+                return field+":off";
+            default:return field;
+        }
+    }
     static bool IsUnsupported(string key,string field){
         lock(compatGate){
             HashSet<string> set;
@@ -257,60 +266,86 @@ sealed partial class Endpoint {
             await OllamaRuntime.Ensure(baseUri,token);
         }
 
+        bool enabled=effort!="auto"&&effort!="off"&&!String.IsNullOrEmpty(effort);
+        bool isOff=!enabled;
+        string eff=effort=="on"?"medium":effort;
+
         var body=new Map{{"model",Model},{"messages",messages},{"stream",true}};
         if(gem){
             body=new Map{{"system_instruction",new{parts=new[]{new{text=system}}}},{"contents",messages}};
             var genCfg=new Map();
             if(schema!=null&&!IsUnsupported(compatKey,"generationConfig"))genCfg["responseMimeType"]="application/json";
             int budget=ThinkingBudget(effort);
-            if(budget>0&&!IsUnsupported(compatKey,"thinkingConfig"))
+            if(enabled&&budget>0&&!IsUnsupported(compatKey,"thinkingConfig")){
                 genCfg["thinkingConfig"]=new Map{{"thinkingBudget",budget},{"includeThoughts",true}};
+            }else if(isOff&&!IsUnsupported(compatKey,CompatFlag("thinkingConfig",true))){
+                genCfg["thinkingConfig"]=new Map{{"thinkingBudget",0}};
+            }
             if(genCfg.Count>0)body["generationConfig"]=genCfg;
         }
         if(ant){
             body["system"]=system;
             int baseOut=LegacyClaude3(Model)?4096:8192;
             int budget=ThinkingBudget(effort);
-            if(budget>=1024&&!LegacyClaude3(Model)&&!IsUnsupported(compatKey,"thinking")){
+            if(enabled&&budget>=1024&&!LegacyClaude3(Model)&&!IsUnsupported(compatKey,"thinking")){
                 body["thinking"]=new Map{{"type","enabled"},{"budget_tokens",budget}};
                 body["max_tokens"]=budget+baseOut; // Strictly max_tokens > budget_tokens
             }else{
                 body["max_tokens"]=baseOut;
+                if(isOff&&!LegacyClaude3(Model)&&!IsUnsupported(compatKey,CompatFlag("thinking",true)))
+                    body["thinking"]=new Map{{"type","disabled"}};
             }
         }
         ApplyLifetime(body);
         if(oll){
             body["options"]=schema==null?(object)new{num_ctx=k*1024}:new{num_ctx=k*1024,temperature=0,num_predict=2048};
-            if(!IsUnsupported(compatKey,"think"))body["think"]=effort=="on"||effort=="low"||effort=="medium"||effort=="high"||effort=="max";
+            if(!IsUnsupported(compatKey,CompatFlag("think",isOff)))body["think"]=enabled;
             if(schema!=null&&!IsUnsupported(compatKey,"format"))body["format"]=schema;
         }
         if(resp){
             body=new Map{{"model",Model},{"input",messages},{"instructions",system},{"stream",true},{"store",false}};
-            if((effort=="low"||effort=="medium"||effort=="high")&&!IsUnsupported(compatKey,"reasoning"))
-                body["reasoning"]=new{effort};
+            if(!IsUnsupported(compatKey,CompatFlag("reasoning",isOff)))
+                body["reasoning"]=new{effort=enabled?eff:"none"};
         }else if(chat){
-            bool enabled=effort!="auto"&&effort!="off"&&!String.IsNullOrEmpty(effort);
-            bool isDeepSeek=targetUri.Host.Equals("api.deepseek.com",StringComparison.OrdinalIgnoreCase)||
+            string host=targetUri.Host??"";
+            bool isDeepSeek=host.Equals("api.deepseek.com",StringComparison.OrdinalIgnoreCase)||
                 Model.StartsWith("deepseek-v4",StringComparison.OrdinalIgnoreCase);
+            bool isDashOrSilicon=host.IndexOf("dashscope.aliyuncs.com",StringComparison.OrdinalIgnoreCase)>=0||
+                host.IndexOf("siliconflow.cn",StringComparison.OrdinalIgnoreCase)>=0;
+            bool isUnifiedGateway=host.IndexOf("ai-gateway.vercel.sh",StringComparison.OrdinalIgnoreCase)>=0||
+                host.IndexOf("openrouter.ai",StringComparison.OrdinalIgnoreCase)>=0;
+
             if(isDeepSeek){
-                if(!IsUnsupported(compatKey,"thinking"))body["thinking"]=new{type=enabled?"enabled":"disabled"};
-            }else if(enabled){
-                if(!IsUnsupported(compatKey,"reasoning_effort"))body["reasoning_effort"]=effort;
-            }else if(Model.StartsWith("gpt-5.",StringComparison.OrdinalIgnoreCase)&&!Model.Contains("pro")){
-                if(!IsUnsupported(compatKey,"reasoning_effort"))body["reasoning_effort"]="none";
+                if(!IsUnsupported(compatKey,CompatFlag("thinking",isOff)))body["thinking"]=new{type=enabled?"enabled":"disabled"};
+            }else if(isDashOrSilicon){
+                if(!IsUnsupported(compatKey,CompatFlag("enable_thinking",isOff)))body["enable_thinking"]=enabled;
+            }else if(isUnifiedGateway){
+                if(!IsUnsupported(compatKey,CompatFlag("reasoning",isOff)))
+                    body["reasoning"]=enabled?(object)new{enabled=true,effort=eff}:new{enabled=false,effort="none"};
+            }else if(LocalService){
+                // Local OpenAI engines (LM Studio, llama.cpp, Strata, vLLM, SGLang):
+                // Explicitly override server UI/template thinking defaults via both standard knobs.
+                if(!IsUnsupported(compatKey,CompatFlag("chat_template_kwargs",isOff)))
+                    body["chat_template_kwargs"]=new Map{{"enable_thinking",enabled}};
+                if(!IsUnsupported(compatKey,CompatFlag("reasoning_effort",isOff)))
+                    body["reasoning_effort"]=enabled?eff:"none";
+            }else{
+                // Generic OpenAI-compatible cloud APIs & local CloudRelay proxies.
+                if(!IsUnsupported(compatKey,CompatFlag("reasoning_effort",isOff)))
+                    body["reasoning_effort"]=enabled?eff:"none";
             }
             if(schema!=null&&!IsUnsupported(compatKey,"response_format"))body["response_format"]=new{type="json_object"};
             if(!IsUnsupported(compatKey,"stream_options"))body["stream_options"]=new{include_usage=true};
         }
-        foreach(string f in new[]{"stream_options","response_format","generationConfig","format","ttl","think","keep_alive","thinking","reasoning_effort","reasoning"}){
-            if(IsUnsupported(compatKey,f))body.Remove(f);
+        foreach(string f in new[]{"stream_options","response_format","generationConfig","format","ttl","keep_alive","think","thinking","reasoning_effort","reasoning","chat_template_kwargs","enable_thinking"}){
+            if(IsUnsupported(compatKey,CompatFlag(f,isOff)))body.Remove(f);
         }
 
         var strippedThisCall=new List<string>();
         bool opaqueTried=false;
         var http=ClientFor(targetUri);
 
-        for(int attempt=0;attempt<4;attempt++){
+        for(int attempt=0;attempt<6;attempt++){
             Input=Output=0;
             var currentUri=targetUri;
             HttpResponseMessage res=null;
@@ -348,23 +383,33 @@ sealed partial class Endpoint {
                     string lower=detail.ToLowerInvariant();
                     string rejected=null;
                     if((status==400||status==422)&&!IsNonParamError(lower)){
-                        foreach(string field in new[]{"stream_options","response_format","thinkingConfig","generationConfig","format","ttl","keep_alive","thinking","reasoning_effort","reasoning","think"}){
+                        foreach(string field in new[]{"stream_options","response_format","thinkingConfig","generationConfig","format","ttl","keep_alive","chat_template_kwargs","enable_thinking","reasoning_effort","reasoning","thinking","think"}){
                             bool present=field=="thinkingConfig"
                                 ?(body.ContainsKey("generationConfig")&&((Map)body["generationConfig"]).ContainsKey("thinkingConfig"))
                                 :body.ContainsKey(field);
                             if(!present)continue;
-                            if(field=="think"&&effort!="off")continue;
+                            if(field=="think"&&enabled)continue;
                             if(lower.Contains(field.ToLowerInvariant())||
                                (field=="stream_options"&&lower.Contains("include_usage"))||
                                (field=="generationConfig"&&lower.Contains("responsemimetype"))||
-                               (field=="thinkingConfig"&&lower.Contains("thinkingbudget"))){
+                               (field=="thinkingConfig"&&(lower.Contains("thinkingbudget")||lower.Contains("thinking_budget")||lower.Contains("thinking budget")||lower.Contains("budget")))||
+                               (field=="chat_template_kwargs"&&(lower.Contains("chat_template")||lower.Contains("enable_thinking")))||
+                               (field=="enable_thinking"&&lower.Contains("thinking"))||
+                               (field=="reasoning_effort"&&(lower.Contains("reasoning effort")||(isOff&&lower.Contains("reasoning")&&lower.Contains("none"))))||
+                               (field=="thinking"&&lower.Contains("budget_tokens"))){
                                 rejected=field;break;
                             }
                         }
-                        // Opaque 400 fallback: strip at most one optional telemetry parameter once.
+                        // Opaque 400 fallback: strip optional telemetry or proactive thinking-off overrides safely.
                         if(rejected==null&&!opaqueTried){
-                            foreach(string opt in new[]{"stream_options","ttl","keep_alive"}){
-                                if(body.ContainsKey(opt)){rejected=opt;opaqueTried=true;break;}
+                            var fallbacks=isOff
+                                ?new[]{"chat_template_kwargs","enable_thinking","reasoning_effort","reasoning","thinking","thinkingConfig","stream_options","ttl","keep_alive"}
+                                :new[]{"stream_options","ttl","keep_alive"};
+                            foreach(string opt in fallbacks){
+                                bool present=opt=="thinkingConfig"
+                                    ?(body.ContainsKey("generationConfig")&&((Map)body["generationConfig"]).ContainsKey("thinkingConfig"))
+                                    :body.ContainsKey(opt);
+                                if(present){rejected=opt;if(opt=="stream_options"||opt=="ttl"||opt=="keep_alive")opaqueTried=true;break;}
                             }
                         }
                     }
@@ -376,7 +421,7 @@ sealed partial class Endpoint {
                         body.Remove(rejected);
                         if(ant&&rejected=="thinking")body["max_tokens"]=LegacyClaude3(Model)?4096:8192;
                     }
-                    strippedThisCall.Add(rejected);
+                    strippedThisCall.Add(CompatFlag(rejected,isOff));
                     continue;
                 }
 
