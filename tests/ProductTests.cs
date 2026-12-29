@@ -68,11 +68,11 @@ partial class WinHelper{
         Check(tool.Status.StartsWith("样例未测"),"runner unavailable");
         if(Environment.GetEnvironmentVariable("FLOAT_VERIFY")=="1"){
             var handler=new TestTransport();
-            var client=new LocalChat(new HttpClient(handler),()=>"");
+            var client=new LocalChat(new HttpClient(handler));
             handler.reply=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new{message=new{content=candidate},done=true})+"\n";
-            await client.Ask("写一个 Python 程序",CancellationToken.None,16,"qwen","off",s=>{});
+            await client.Ask("写一个 Python 程序",CancellationToken.None,16,"fixture-local","off",s=>{});
             Check(handler.requests==2&&client.Verification=="语法检查通过 · 样例未测","compile despite invalid sample response");
-            await client.Ask(plan,CancellationToken.None,16,"qwen","off",s=>{});
+            await client.Ask(plan,CancellationToken.None,16,"fixture-local","off",s=>{});
             Check(handler.requests==4&&client.Verification=="语法检查通过 · 样例未测"&&handler.request.Contains("format"),"schema on extraction");
             var compiler=new CodeCheck{Extract=audit=>Task.FromResult("incorrect")};
             var javaplan=new CodeCheck.Plan{lang="java",tests=new[]{new[]{"","我点点点"}}};
@@ -171,7 +171,7 @@ partial class WinHelper{
     async Task ProviderChecks(){
         string localRef=Connection.Reference(true),cloudRef=Connection.Reference(false);
         Check(localRef.Contains("http://127.0.0.1:11434/api")&&localRef.Contains("keep_alive")&&localRef.Contains("10m")&&localRef.Contains("16384")&&!localRef.Contains("DEEPSEEK_API_KEY"),"local reference");
-        Check(cloudRef.Contains("https://api.deepseek.com/chat/completions")&&cloudRef.Contains("DEEPSEEK_API_KEY")&&cloudRef.Contains("deepseek-flash")&&!cloudRef.Contains("127.0.0.1"),"cloud reference");
+        Check(cloudRef.Contains("https://api.deepseek.com/v1")&&cloudRef.Contains("API Key")&&cloudRef.Contains("Responses")&&!cloudRef.Contains("127.0.0.1"),"cloud reference");
         foreach(var proto in new[]{"Ollama","LM Studio","OpenAI"}){
             var endpoint=new Endpoint{Protocol=proto,Url="http://127.0.0.1:1234",Model="test"};
             var payload=new Dictionary<string,object>();endpoint.ApplyLifetime(payload);
@@ -188,26 +188,31 @@ partial class WinHelper{
         await Task.WhenAll(OllamaRuntime.StartOnce(check,run,CancellationToken.None),OllamaRuntime.StartOnce(check,run,CancellationToken.None));
         Check(starts==1,"one startup for concurrent requests");
         Check(!OllamaRuntime.Managed(new Uri("https://example.org/api"))&&!OllamaRuntime.Managed(new Uri("http://localhost:1234/api")),"no remote or custom launch");
-        Check(OllamaRuntime.SelectQwen(new[]{"qwen3.5:9b"},16)=="qwen3.5:9b","base model fallback");
+        Check(Connection.LoadDefault()==""&&Endpoint.Active==null,"no personal default");
+        Check(LocalChat.ModelLabel("")=="未选择模型"&&Connection.Groups.Count==0,"neutral empty state");
+        Check(!localRef.Contains("内置 Qwen")&&!cloudRef.Contains("DEEPSEEK_API_KEY"),"no private presets in instructions");
         if(Environment.GetEnvironmentVariable("FLOAT_TEST_OLLAMA")=="1"){
             Check(File.Exists(OllamaRuntime.Find()),"signed ollama");
-            var reply=await new LocalChat().Ask("Reply only OK",CancellationToken.None,16,"qwen","off",delegate{});
+            var local=new Endpoint{Protocol="Ollama",Url=OllamaRuntime.DefaultUrl,Model=Environment.GetEnvironmentVariable("FLOAT_TEST_MODEL_ID")};
+            Connection.StoreProfile(local,null);
+            var reply=await new LocalChat().Ask("Reply only OK",CancellationToken.None,16,Connection.ActiveId,"off",delegate{});
+            Connection.Remove(local);
             Check(reply.Trim().Contains("OK"),"real local model");
             Console.WriteLine("Ollama signed binary and generation OK");
         }
         var handler=new TestTransport();
-        var apiTest=new LocalChat(new HttpClient(handler),()=>"unit-test");
+        var apiTest=new LocalChat(new HttpClient(handler));
         handler.reply="{\"message\":{\"thinking\":\"not-sent\"}}\n{\"message\":{\"content\":\"first\"}}\n{\"done\":true,\"prompt_eval_count\":44,\"eval_count\":2}\n";
         string shown="";
         Check(windowK==16,"16K on startup");
-        await apiTest.Ask("ask",CancellationToken.None,windowK,"qwen","off",s=>shown+=s);
+        await apiTest.Ask("ask",CancellationToken.None,windowK,"fixture-local","off",s=>shown+=s);
         Check(shown=="first"&&apiTest.InputCount==44&&apiTest.GeneratedCount==2,"Ollama delivery");
-        Check(handler.request.Contains("\"keep_alive\":\"10m\"")&&handler.request.Contains("\"num_ctx\":16384")&&handler.request.Contains("qwen3.5:9b-16k")&&!handler.request.Contains("tools"),"local parameters");
+        Check(handler.request.Contains("\"keep_alive\":\"10m\"")&&handler.request.Contains("\"num_ctx\":16384")&&handler.request.Contains("fixture-local")&&!handler.request.Contains("tools"),"local parameters");
         Check(!RunLog.Recent().Exists(x=>RunLog.Read(x).Exists(y=>y.Contains("not-sent"))),"thinking off not recorded");
         shown="";
-        await apiTest.Ask("think",CancellationToken.None,16,"qwen","on",s=>shown+=s);
+        await apiTest.Ask("think",CancellationToken.None,16,"fixture-local","on",s=>shown+=s);
         Check(shown=="first"&&RunLog.Recent().Exists(x=>RunLog.Read(x).Exists(y=>y.Contains("本地思考")&&y.Contains("not-sent"))),"log only, no thinking in answer");
-        await apiTest.Ask("again",CancellationToken.None,16,"qwen","off",s=>{});
+        await apiTest.Ask("again",CancellationToken.None,16,"fixture-local","off",s=>{});
         Check(!handler.request.Contains("not-sent"),"no thinking in history");
         var traceLog=new RunLog();
         using(var trace=new RunLog.ThinkingTrace(traceLog,"测试")){
@@ -217,7 +222,7 @@ partial class WinHelper{
         var lines=String.Join("",RunLog.Read(RunLog.Recent().Find(x=>x.key==traceLog.id)));
         Check(lines.Contains(new string('a',3200))&&lines.Contains("end-of-stream")&&!lines.Contains("secret-test-123"),"long trace and redaction");
         var interrupted=new TestTransport{reply="{\"message\":{\"thinking\":\"partial-probe\"}}\n"};
-        try{await new LocalChat(new HttpClient(interrupted),()=>"").Ask("stream",CancellationToken.None,16,"qwen","on",s=>{});}catch(ApplicationException){}
+        try{await new LocalChat(new HttpClient(interrupted)).Ask("stream",CancellationToken.None,16,"fixture-local","on",s=>{});}catch(ApplicationException){}
         Check(RunLog.Recent().Exists(x=>RunLog.Read(x).Exists(y=>y.Contains("partial-probe"))),"interruption flush");
         foreach(var label in new[]{"通过 4 个样例","未通过 · 用例 3 失败","未验证"}){
             var storage=new ConversationStore(Archive);
@@ -232,20 +237,20 @@ partial class WinHelper{
             File.Delete(file);
             Check(!restored.rows[1].incomplete&&restored.rows[3].incomplete,"legacy complete only");
             apiTest.Restore(restored.ContextRows());
-            await apiTest.Ask("再试",CancellationToken.None,16,"qwen","off",s=>{});
+            await apiTest.Ask("再试",CancellationToken.None,16,"fixture-local","off",s=>{});
             Check(handler.request.Contains("Express question")&&handler.request.Contains("class Express")&&
                 handler.request.Contains(label)&&!handler.request.Contains("partial result"),"follow-up includes code and validation");
         }
         apiTest.Restore(new List<Imported>());
         handler.reply="data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"internal\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"cloud\"}}],\"usage\":{\"prompt_tokens\":31,\"completion_tokens\":2}}\n\ndata: [DONE]\n";
         shown="";
-        await apiTest.Ask("cloud query",CancellationToken.None,8,LocalChat.Flash,"high",s=>shown+=s);
+        await apiTest.Ask("cloud query",CancellationToken.None,8,"test-cloud","high",s=>shown+=s);
         Check(shown=="cloud"&&apiTest.InputCount==31&&!handler.request.Contains("first")&&!handler.request.Contains("num_ctx"),"cloud new session");
         Check(handler.request.Contains("\"reasoning_effort\":\"high\"")&&!handler.request.Contains("max_tokens"),"cloud effort");
         foreach(var end in new[]{"","{\"done\":true,\"done_reason\":\"length\"}\n"}){
             handler.reply="{\"message\":{\"content\":\"partial\"}}\n"+end;
             bool failed=false;
-            try{await apiTest.Ask("bad",CancellationToken.None,8,"qwen","off",s=>{});}catch(ApplicationException){failed=true;}
+            try{await apiTest.Ask("bad",CancellationToken.None,8,"fixture-local","off",s=>{});}catch(ApplicationException){failed=true;}
             Check(failed,"interruption detection");
         }
         var buf=new DialogueBuffer();
@@ -426,7 +431,7 @@ partial class WinHelper{
             await TypingToolChecks();
             await ProviderChecks();
             var requests=RunLog.Recent();
-            Check(requests.Count>2&&requests.Exists(x=>RunLog.Read(x).Exists(y=>y.Contains("HTTP 200"))),"http trace");
+            Check(requests.Count>2&&requests.Exists(x=>RunLog.Read(x).Exists(y=>y.Contains("模型回复完成"))),"completion log");
             Check(!requests.Exists(x=>RunLog.Read(x).Exists(y=>y.Contains("unit-test")||y.Contains("Express question"))),"private request data omitted");
             await CodeChecks();
             var st=new ConversationStore(Archive);
@@ -614,14 +619,14 @@ partial class WinHelper{
             Chat();Menu();await Preview("tools-home");
             var extra=new Endpoint{Protocol="Ollama",Url="http://127.0.0.1:11434/api",Model="first",Models=new List<string>{"first","second"}};
             Connection.StoreProfile(extra,null);Connection.SetDefault(extra,"second");
-            Check(Connection.LoadPersonal().EndsWith("/second"),"personal default model restored");
+            Check(Connection.LoadDefault().EndsWith("/second"),"saved default model restored");
             var custom=Connection.ActiveId;
             extra=Endpoint.Active;
             Chat();PickProvider(extra,"first");
             Check(CustomModel&&model==Connection.ActiveId&&model.EndsWith("/first"),"choose custom model");
             Check(Connection.RestoreModel(custom)&&Endpoint.Active.Model=="second","restore exact provider");
             Connection.Remove(extra);Check(!Connection.RestoreModel(custom),"removed profile cannot redirect");
-            SetModel("qwen");Menu();await Task.Delay(240);
+            model=Connection.ActiveId;Menu();await Task.Delay(240);
             OtherPage();ShortcutsPage();await Preview("shortcuts");
             EditShortcut(0);await Preview("edit-shortcut");
             Check(activeMenu.DesiredSize.Height<=219,"shortcut editor fits");

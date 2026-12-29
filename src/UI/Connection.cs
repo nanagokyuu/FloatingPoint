@@ -38,12 +38,12 @@ static partial class Connection {
             f.Controls.Add(button);
         }
     }
-    internal static string LoadPersonal(){
-        if(!File.Exists(FileName))return "qwen";
+    internal static string LoadDefault(){
+        if(!File.Exists(FileName))return "";
         try{Endpoint.Active=LoadSaved();return ActiveId;}
-        catch(Exception ex){RunLog.Error("模型管理配置读取失败",ex);return "qwen";}
+        catch(Exception ex){RunLog.Error("模型管理配置读取失败",ex);return "";}
     }
-    internal static string ActiveId {get{return Endpoint.Active==null?"qwen":"custom/"+Endpoint.Active.ProviderId+"/"+Endpoint.Active.Model;}}
+    internal static string ActiveId {get{return Endpoint.Active==null?"":"custom/"+Endpoint.Active.ProviderId+"/"+Endpoint.Active.Model;}}
     internal static bool IsCustom(string id){return id!=null&&id.StartsWith("custom/",StringComparison.Ordinal);}
     internal static string ModelName(string id){
         var parts=id.Split(new[]{'/'},3);
@@ -117,7 +117,7 @@ static partial class Connection {
                 chooser.Fill(ids);
                 tip.Text=ids.Length==0?"暂无模型，可手填":ids.Length+" 个模型";
             };
-            Func<Endpoint> current=()=>new Endpoint{Protocol=proto.Text,Url=url.Text.Trim(),Key=key.Text.Trim(),Model=model.Text.Trim(),TestCode=old!=null&&old.TestCode};
+            Func<Endpoint> current=()=>new Endpoint{Protocol=proto.Text,Url=url.Text.Trim(),Key=key.Text.Trim(),Model=model.Text.Trim()};
             Action<bool> detect=async first=>{
                 int ticket=++revision;
                 scan.Enabled=false;tip.Text="检测中…";
@@ -137,6 +137,7 @@ static partial class Connection {
                             }
                         }else{
                             var e=current();CheckKey(old,e);
+                            if(e.Protocol=="Ollama")await OllamaRuntime.Ensure(e.BaseAddress(),timeout.Token);
                             var ids=await e.ListModels(timeout.Token);
                             if(!f.IsDisposed&&ticket==revision)fill(ids);
                         }

@@ -56,7 +56,7 @@ partial class WinHelper {
         try{pane.Post(codec.Serialize(data));}catch(Exception e){Fallback(e.Message);}
     }
     void WebTheme(){
-        SendPage(new{op="theme",id=revision,agent=false,action=liveAction,bubble=Curve(5,13,21,1.6),ink=CssInk(ChatInk),ui=CssInk(SystemInk),weight=Weights[chatWeight].ToOpenTypeWeight(),sysWeight=Weights[systemWeight].ToOpenTypeWeight(),busy=pending!=null,live=streaming!=null});
+        SendPage(new{op="theme",id=revision,action=liveAction,bubble=Curve(5,13,21,1.6),ink=CssInk(ChatInk),ui=CssInk(SystemInk),weight=Weights[chatWeight].ToOpenTypeWeight(),sysWeight=Weights[systemWeight].ToOpenTypeWeight(),busy=pending!=null,live=streaming!=null});
     }
     void WebReset(){
         blankPending=-1;
@@ -64,7 +64,7 @@ partial class WinHelper {
         if(webReady)pane.RevealMessages(true);
         if(!webReady)return;
         if(streaming!=null&&current!=null&&current.rows.Count>0)current.rows[current.rows.Count-1].text=streaming.Text;
-        SendPage(new{op="reset",id=revision,agent=false,action=liveAction,rows=current==null?new List<Imported>():current.rows,bubble=Curve(5,13,21,1.6),ink=CssInk(ChatInk),ui=CssInk(SystemInk),weight=Weights[chatWeight].ToOpenTypeWeight(),sysWeight=Weights[systemWeight].ToOpenTypeWeight(),busy=pending!=null,live=streaming!=null});
+        SendPage(new{op="reset",id=revision,action=liveAction,rows=current==null?new List<Imported>():current.rows,bubble=Curve(5,13,21,1.6),ink=CssInk(ChatInk),ui=CssInk(SystemInk),weight=Weights[chatWeight].ToOpenTypeWeight(),sysWeight=Weights[systemWeight].ToOpenTypeWeight(),busy=pending!=null,live=streaming!=null});
     }
     void WebAppend(Imported row){
         if(blankPending==revision){blankPending=-1;if(webReady)pane.RevealMessages(true);}

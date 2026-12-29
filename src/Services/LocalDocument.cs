@@ -29,7 +29,7 @@ public sealed class LocalDocument {
         return new LocalDocument{name=file.Name,text=body};
     }
     static string Extract(string path){
-        string python=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Python","Python314","python.exe");
+        string python=LocalCompiler.Find("python");
         if(!File.Exists(python))throw new ApplicationException("未找到本地文档解析环境");
         string src;
         using(var r=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("extract.py")))src=r.ReadToEnd();

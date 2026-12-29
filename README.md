@@ -1,36 +1,44 @@
-﻿# 浮点 · 桌面版 2.1.2
+﻿# 浮点 · Windows 桌面助手
 
-[下载 Windows x64 便携包](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.1.2/FloatingPoint-Desktop-2.1.2-win-x64.zip) · [校验值](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.1.2/SHA256SUMS.txt)
+[下载 2.2.0 便携 ZIP](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.2.0/FloatingPoint-Desktop-2.2.0-win-x64.zip) · [校验值](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.2.0/SHA256SUMS.txt) · [交给外部 Agent 的安装说明](AGENTS.md)
 
-基于实际使用的 Windows 桌面版源码构建。保留悬浮点、普通聊天、模型管理、截图、录音与回放、模拟打字、快捷键、公式与代码显示、代码样例验证。此版本不含内置 Agent、语音转写、模型权重、账号、密钥和个人记录。配置参考按钮仅复制供外部助手使用的说明。
+保留桌面浮点的普通 AI 聊天、图片问答、Markdown 和公式、样例验证、截图、系统录音、模拟打字和自定义快捷键。没有内置 Agent、转写引擎、模型权重或账号。
 
-## 给另一台电脑的 Agent
+## 第一次使用
 
-右键浮点 → 其他 → 模型管理。无需先添加供应商，顶部直接点「复制本地参考」或「复制云端参考」，粘贴给接收电脑的 Agent。编辑供应商时也有这两个按钮。它们复制的是内置参考值，并不读取当前用户填写的密钥和私有地址。
+1. 在 Windows x64 上完整解压 ZIP，保留 native 目录，退出旧版再打开浮点.exe。需 .NET Framework 4.8 和 WebView2。程序未签名，启动会请求管理员权限。只在可信环境中使用。程序可能在本机编译、运行模型生成的代码。
+2. 双击浮点，点输入框的「选择模型」。可以先用截图和录音，聊天前再配模型。
+3. 选实际使用的服务，核对地址，点「获取模型」。也可以手填 ID，搜索、多选，再选首选模型。点「测试并保存」。需要看图时再点「测试识图」。云端测试可能计费。
+4. 后续到右键浮点 → 其他 → 模型管理。可添加、编辑、删除供应商，设置默认模型。聊天框只显示已保存的模型。临时切换不改变下次启动默认值。
 
-- [本地配置](src/reference/LOCAL.md) · 登录自启、Ollama、LM Studio、其他本地服务、冷启动和卸载验收。
-- [云端配置](src/reference/CLOUD.md) · DeepSeek 示例、其他协议、鉴权位置及测试方法。
+| 使用场景 | 选择 | 地址与驻留 |
+| --- | --- | --- |
+| 本机 Ollama | Ollama | http://127.0.0.1:11434/api · 自启服务、按需加载，空闲 10 分钟卸载模型 |
+| 本机 LM Studio | LM Studio | http://127.0.0.1:1234/v1 · 开启服务器和 JIT，浮点请求 600 秒 TTL |
+| 其他本地服务 | 对应原生或兼容协议 | 由服务端配置启动、加载和卸载 |
+| 云端或网关 | 对应服务、Chat Completions、Responses、Anthropic 或 Gemini | 使用服务商提供的 HTTPS 基址和本人密钥，客户端不控制显存 |
 
-两份资料也放在 ZIP 的 reference 文件夹，未启动浮点时即可阅读。
+[本地详细参考](src/reference/LOCAL.md) · [云端详细参考](src/reference/CLOUD.md)
 
-## 本机 Ollama
+首次没有预选供应商或指定模型。配置参考中的参数只作示例。模型管理和编辑页均可点「复制本地参考」或「复制云端参考」，将不含个人信息的内置说明发给外部助手。
 
-启动浮点或打开聊天不预加载模型。首次发消息或手动测试连接时，若默认本机端口 11434 没有服务，会尝试后台启动本机已安装且签名有效的 Ollama。已运行的服务直接复用。自定义端口和远程服务请自行启动。浮点不自动安装 Ollama 或下载模型。
+## 快捷键
 
-内置 Qwen 优先使用匹配上下文的标签，也能使用标准 qwen3.5:9b。本机 Ollama 对话请求指定 keep_alive 为 10m。空闲后释放模型，服务仍保持运行。其他应用再次调用同一模型时可能改变驻留时间。不会修改系统环境变量。
+右键 → 其他 → 快捷键可修改、禁用或恢复默认值。
 
-## 安装和连接
+| 默认按键 | 功能 |
+| --- | --- |
+| Ctrl + Alt + Y | 聊天 |
+| Ctrl + Alt + J / K | 手动截图 / 居中框选 |
+| Ctrl + Alt + V | 录音控制条 |
+| Ctrl + Alt + P | 模拟打字 |
 
-1. 用 SHA256SUMS.txt 核对 ZIP，完整解压到独立目录，保留 native 文件夹。退出其他浮点实例，运行浮点.exe。需要 Windows x64、.NET Framework 4.8 和 WebView2 Runtime。此包未签名，沿用桌面版管理员启动方式。不要关闭安全软件。
-2. 双击浮点聊天，右键 → 其他 → 模型管理，添加供应商。填写用户指定的 URL、协议和模型，密钥由用户自己在本机填写。局域网以外的服务请使用 HTTPS。模型权重需自行获取。没有本机 Qwen 标签时，请添加 Ollama 供应商，使用 http://127.0.0.1:11434/api 获取本机实际安装的模型。LM Studio 的默认地址为 http://127.0.0.1:1234/v1，需先启动服务。
-3. 云端用服务商对应的接口地址，OpenAI 兼容服务通常填到 /v1。Sub2API 请按分组选择 Responses、Chat Completions、Anthropic 或 Gemini。Flash 预设读取用户自己的 DEEPSEEK_API_KEY。点击测试识图和测试并保存，云端请求可能计费。切换到新保存的模型，用新会话发送无隐私的数字测试图，核验回复。
-4. Ctrl+Alt+Y 开关聊天，Ctrl+Alt+J/K 手动或居中截图，Ctrl+Alt+V 录音控制条，Ctrl+Alt+P 模拟打字。可在其他 → 快捷键中修改。工具 → 录音可回放、另存或删除 WAV。
-5. 数据保存在 %LOCALAPPDATA%\WinHelper。旧自用版可能共用该目录，请先备份。此包不会迁移 2.0.0 的 FloatingPoint.Public 数据。
+## 数据与兼容
 
-## 使用注意
+桌面版设置、历史和录音位于 %LOCALAPPDATA%\WinHelper。已有的桌面版自定义连接继续可用。此前固定的 Qwen 和 Flash 入口已移除，按实际环境添加一次即可。旧预设会话可查看，重新选模型后再提问。2.0.0 安装版的数据目录独立，不会自动导入。请备份后升级。Windows 窗口捕获保护不能保证拦截所有录屏方式。
 
-代码验证可能自动编译并运行模型生成的程序。仅连接可信服务并使用可信输入。Java、Python、C 和 C++ 验证依赖本机 JDK、Python、GCC 和 G++。资源限制不能替代安全隔离。启用本地模型思考时会记录加密运行日志。
+密钥由当前 Windows 用户加密保存。开启本机 Ollama 思考时，本地加密日志可记录返回的思考片段。代码验证会使用本机 Java、Python、C、C++ 工具链，资源限制不能替代安全隔离，不要用不可信内容触发执行。
 
 ## 构建
 
-在 Windows 上用 PowerShell 运行 ./Package.ps1。程序使用预构建前端和随包依赖。需要更新前端时在 src/web 执行 npm ci 和 node build.cjs。第三方声明见 src/lib、src/web/dist 和 src/native。
+在 Windows x64 用 PowerShell 7 运行 ./Package.ps1。前端已预构建，修改时在 src/web 执行 npm ci 及 node build.cjs。第三方声明见 src/lib、src/web/dist、src/native。

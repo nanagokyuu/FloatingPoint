@@ -13,7 +13,7 @@ static partial class Connection {
     sealed class Profiles {public List<Endpoint> Saved {get;set;}}
     static bool SameProvider(Endpoint a,Endpoint b){
         return a.Protocol==b.Protocol&&a.BaseAddress()==b.BaseAddress()&&
-            (a.Key??"")== (b.Key??"")&&a.TestCode==b.TestCode;
+            (a.Key??"")== (b.Key??"");
     }
     static void Normalize(Endpoint e){
         e.Address();
@@ -37,12 +37,12 @@ static partial class Connection {
         return result[0];
     }
     static Endpoint Snapshot(Endpoint e){
-        return new Endpoint{ProviderId=e.ProviderId,Label=e.Label,Protocol=e.Protocol,Url=e.Url,Key=e.Key,TestCode=e.TestCode,Model=e.Preferred,Models=e.Models};
+        return new Endpoint{ProviderId=e.ProviderId,Label=e.Label,Protocol=e.Protocol,Url=e.Url,Key=e.Key,Model=e.Preferred,Models=e.Models};
     }
     static void Persist(List<Endpoint> next){
         if(next.Count==0)throw new ApplicationException("请先添加另一个供应商。");
         var root=Snapshot(next[0]);
-        var raw=json.Serialize(new{root.ProviderId,root.Protocol,root.Url,root.Key,root.Model,root.Models,root.Label,root.TestCode,
+        var raw=json.Serialize(new{root.ProviderId,root.Protocol,root.Url,root.Key,root.Model,root.Models,root.Label,
             Saved=next.Skip(1).Select(Snapshot).ToArray()});
         Directory.CreateDirectory(Endpoint.Root);
         AtomicFile.Write(FileName,ProtectedData.Protect(Encoding.UTF8.GetBytes(raw),null,DataProtectionScope.CurrentUser));

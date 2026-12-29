@@ -7,7 +7,7 @@ import hljs from 'highlight.js/lib/common';
 import 'katex/dist/katex.min.css';
 import './style.css';
 const bridge=window.chrome.webview, root=createRoot(document.getElementById('chat'));
-let agentMode=false,actionText="",rows=[],generation=0,busy=false,following=true,latest=null;
+let actionText="",rows=[],generation=0,busy=false,following=true,latest=null;
 const send=(op,index=-1,text='')=>bridge.postMessage({op,index,text,generation});
 const icons={copy:'M5 4V3Q5 1 7 1H13Q15 1 15 3V9Q15 11 13 11H12M3 5H9Q11 5 11 7V13Q11 15 9 15H3Q1 15 1 13V7Q1 5 3 5Z',ok:'M2 8L6 12L14 4',edit:'M2 14L3 10L12 1L15 4L6 13ZM10 3L13 6',retry:'M14 7A6 6 0 1 0 13 11M14 2V7H9',branch:'M3 15V2M3 11C3 5 13 10 13 1M9 5L13 1L16 5',raw:'M5 3L1 8L5 13M11 3L15 8L11 13M9 2L7 14',down:'M8 1V14M2 8L8 14L14 8'};
 function Tool({op,label,action,disabled}){
@@ -93,11 +93,11 @@ const Message=memo(function Message({m,i,live,locked}){
  </div>
  {m.incomplete&&!live&&<small className="interrupted">未完成</small>}
  {m.verification&&!live&&<TrialDetails m={m}/>}
- <nav>{!agentMode&&m.mine&&!m.image&&<Tool op="edit" label="编辑并另开分支" disabled={locked} action={()=>send('edit',i)}/>}
+ <nav>{m.mine&&!m.image&&<Tool op="edit" label="编辑并另开分支" disabled={locked} action={()=>send('edit',i)}/>}
  <Tool op="copy" label="复制原文" action={()=>send('copy',i)}/>
  {!m.image&&!m.error&&<Tool op="raw" label={raw?'排版':'原文'} action={()=>toggle(!raw)}/>}
- {!agentMode&&!m.mine&&<Tool op="retry" label="重新生成" disabled={locked} action={()=>send('retry',i)}/>}
- {!agentMode&&!m.mine&&!m.error&&<Tool op="branch" label="从这里分支" disabled={locked} action={()=>send('branch',i)}/>}</nav>
+ {!m.mine&&<Tool op="retry" label="重新生成" disabled={locked} action={()=>send('retry',i)}/>}
+ {!m.mine&&!m.error&&<Tool op="branch" label="从这里分支" disabled={locked} action={()=>send('branch',i)}/>}</nav>
  </article>
 });
 function bottom(){
@@ -130,7 +130,6 @@ bridge.addEventListener('message',({data:p})=>{
    const style=document.body.style
    style.setProperty('--bubble',p.bubble+'%')
    document.body.style.setProperty('--ink',p.ink);document.body.style.setProperty('--ui',p.ui);document.body.style.setProperty('--weight',p.weight);document.body.style.setProperty('--sysWeight',p.sysWeight)}
- if(p.agent!==undefined)agentMode=p.agent;
  if(p.action!==undefined)actionText=p.action;
  if(!p.busy)actionText="";
  latest=p.live;busy=p.busy;draw();

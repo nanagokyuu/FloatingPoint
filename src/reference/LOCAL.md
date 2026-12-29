@@ -1,9 +1,9 @@
-﻿# 浮点桌面版 2.1.2 · 本地配置参考（给接收电脑的 Agent）
+﻿# 浮点桌面版 2.2.0 · 本地配置参考（给接收电脑的 Agent）
 
 请按这份参考在我这台 Windows x64 电脑上配置并验收浮点。保留已有模型、数据和配置。优先采用本机 Ollama。如果用户已有其他本地服务或指定了其他模型，按对应分支配置，不要换模型、改成云端或重复安装。以下是参考值，磁盘路径、显存和已有服务以接收电脑为准。改全局设置、下载大文件或中断其他任务前先确认。
 
 ## 软件
-如果已经解压本版，直接使用，不必重装。否则从 https://github.com/w2697134/FloatingPoint/releases/tag/desktop-v2.1.2 获取 FloatingPoint-Desktop-2.1.2-win-x64.zip 及 SHA256SUMS.txt，校验再完整解压，保留 native。需要 .NET Framework 4.8、WebView2 和管理员启动。不要改用旧版 2.0.0。浮点可自动运行模型生成的代码，请只用可信输入。
+如果已经解压本版，直接使用，不必重装。否则从 https://github.com/w2697134/FloatingPoint/releases/tag/desktop-v2.2.0 获取 FloatingPoint-Desktop-2.2.0-win-x64.zip 及 SHA256SUMS.txt，校验再完整解压，保留 native。需要 .NET Framework 4.8、WebView2 和管理员启动。不要改用旧版 2.0.0。浮点可自动运行模型生成的代码，请只用可信输入。
 
 ## 先识别实际运行环境
 1. 问清用户指定的模型和运行服务，优先沿用现有环境。检查服务的实际地址、模型 ID、量化、支持的图像和思考能力、可用显存。Qwen 9B 只是参考模型。要纯本地推理，请排除 :cloud、-cloud 标签及转发到云端的代理。localhost 只代表接口在本机。
@@ -17,13 +17,13 @@
 - 每项均可通过右键浮点 → 其他 → 模型管理 → 添加供应商，获取模型或手填 ID，勾选后设置首选，测试保存，设为启动默认。配置页只测试首选模型，其余切换后分别验收。思考初始关；模型不支持时保留服务默认。16K 是参考预算，受模型上限和显存制约，非 Ollama 的实际上下文还须在服务侧核对。
 - 聊天支持普通文字、图像和 Markdown。图像仅对支持视觉的模型验收。内置代码验证使用本机工具链，Java 需要 JDK，Python 需要可用解释器，C/C++ 需要 GCC/G++。与模型服务和录音无关。
 
-## 原机 Ollama 对齐参数（使用其他服务时跳过）
-- 预设「Qwen 9B · 本地」。协议选 Ollama 原生，API URL 为 http://127.0.0.1:11434/api，不填密钥。对话 POST /api/chat。不要配置为 OpenAI 的 /v1、LM Studio、远程中转或 :cloud 模型。
+## Ollama 参考参数（使用其他服务时跳过）
+- 示例采用 Qwen 9B，不要求此型号。协议选 Ollama 原生，API URL 为 http://127.0.0.1:11434/api，不填密钥。对话 POST /api/chat。不要配置为 OpenAI 的 /v1、LM Studio、远程中转或 :cloud 模型。
 - 检查 ollama --version、ollama list。若缺少本地模型，征得同意后执行 ollama pull qwen3.5:9b。浮点不自带模型权重，不会自动下载。
 - 参考模型为 Qwen 3.5 9B，Q4_K_M，支持视觉。默认 16K，思考关，流式。请求参数 think=false、stream=true、keep_alive="10m"、options.num_ctx=16384。参考模型自身参数 temperature=1、top_k=20、top_p=0.95。
-- 原机的四个标签 qwen3.5:9b-4k、qwen3.5:9b-8k、qwen3.5:9b-16k、qwen3.5:9b-32k 对应 4096、8192、16384、32768。普通 qwen3.5:9b 也能用，不必下载四次。若确需相同别名，在空目录为每档写 Modelfile，首行 FROM qwen3.5:9b，第二行 PARAMETER num_ctx 16384（按档位替换），执行 ollama create qwen3.5:9b-16k -f Modelfile（同步替换标签）。不要覆盖已有标签。
-- 原机 Ollama 用户环境配置供参考：OLLAMA_KEEP_ALIVE=10m，OLLAMA_NUM_PARALLEL=1，OLLAMA_MAX_LOADED_MODELS=1，OLLAMA_CONTEXT_LENGTH=4096。最后一项是服务默认，浮点每次请求显式指定的 16K 优先。OLLAMA_MODELS 使用本机实际目录，不搬原机路径。这些全局设置不必修改即可使用浮点；若用户确需完全对齐，先说明影响，经同意后更改并重启服务。
-- 可直接选内置 Qwen，或右键浮点 → 其他 → 模型管理 → 添加供应商 → Ollama → 获取模型，选本地 9B，测试保存，设为默认。服务未运行时列表可能为空，可先用内置 Qwen 发消息。
+- 仅供参考的四个标签 qwen3.5:9b-4k、qwen3.5:9b-8k、qwen3.5:9b-16k、qwen3.5:9b-32k 对应 4096、8192、16384、32768。普通 qwen3.5:9b 也能用，不必下载四次。若确需相同别名，在空目录为每档写 Modelfile，首行 FROM qwen3.5:9b，第二行 PARAMETER num_ctx 16384（按档位替换），执行 ollama create qwen3.5:9b-16k -f Modelfile（同步替换标签）。不要覆盖已有标签。
+- 示例 Ollama 用户环境配置供参考：OLLAMA_KEEP_ALIVE=10m，OLLAMA_NUM_PARALLEL=1，OLLAMA_MAX_LOADED_MODELS=1，OLLAMA_CONTEXT_LENGTH=4096。最后一项是服务默认，浮点每次请求显式指定的 16K 优先。OLLAMA_MODELS 使用本机实际目录，不搬原机路径。这些全局设置不必修改即可使用浮点；若用户确需完全对齐，先说明影响，经同意后更改并重启服务。
+- 双击浮点 → 选择模型，或右键浮点 → 其他 → 模型管理 → 添加供应商 → Ollama → 获取模型。按接收电脑的真实模型 ID 选择。未运行时可点获取模型触发按需启动。确认测试并保存，设为默认。
 
 ## 验收（非 Ollama 用服务商等效状态检查）
 1. 检查 11434 的监听程序和 GET /api/version、/api/tags，确保是真实本机 Ollama。程序会在发消息时尝试拉起签名有效的 ollama.exe，已运行则复用。仅打开聊天窗口不预加载权重。

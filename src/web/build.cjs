@@ -1,6 +1,6 @@
 const esbuild=require('esbuild');
 const fs=require('fs'),path=require('path');
-const result=esbuild.buildSync({entryPoints:['app.jsx'],bundle:true,minify:true,platform:'browser',target:'chrome115',define:{'process.env.NODE_ENV':'"production"'},loader:{'.svg':'dataurl','.woff':'dataurl','.woff2':'dataurl','.ttf':'dataurl'},outdir:'dist',metafile:true,legalComments:'eof'});
+const result=esbuild.buildSync({entryPoints:['app.jsx'],bundle:true,preserveSymlinks:true,minify:true,platform:'browser',target:'chrome115',define:{'process.env.NODE_ENV':'"production"'},loader:{'.svg':'dataurl','.woff':'dataurl','.woff2':'dataurl','.ttf':'dataurl'},outdir:'dist',metafile:true,legalComments:'eof'});
 const packages=new Set();
 for(let f of Object.keys(result.metafile.inputs)){
  let d=path.dirname(f);

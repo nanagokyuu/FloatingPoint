@@ -58,7 +58,8 @@ partial class WinHelper {
     async void Submit()
     {
         if(importing||managingProviders)return;
-        if(CustomModel&&model!=Connection.ActiveId){Notice("原模型不可用，请重新选择");return;}
+        if(!CustomModel){ChooseConnection();return;}
+        if(model!=Connection.ActiveId){Notice("原模型不可用，请重新选择");return;}
         if(Composing){FeedPinyin(32);return;}
         string draft=box.Text;
         if((draft.Trim().Length==0&&!HasAttachments)||pending!=null||menu)return;
@@ -129,7 +130,7 @@ partial class WinHelper {
             }
             if(box.Text.Length==0&&!HasAttachments){box.Text=draft;anchor=caret=draft.Length;pics.AddRange(photos);attached.AddRange(names);documents.AddRange(docs);DrawChips();DrawTray();}
             string msg=ex is ApplicationException?ex.Message:
-                ex is OperationCanceledException?"等待超时，可以稍后再试。" :CustomModel?"模型请求失败，请检查供应商设置。":IsCloud?"DeepSeek 云端连接失败，请检查网络。":"无法连接本机 Ollama（11434），请打开 Ollama 后重试。";
+                ex is OperationCanceledException?"等待超时，可以稍后再试。" :IsCloud?"云端请求失败，请检查网络和接口设置。":"本地请求失败，请检查模型服务和端口。";
             FinishStream(false);AddMessage(msg,false,true);
         }finally{
             api.Measure=null;api.Progress=null;liveAction="";

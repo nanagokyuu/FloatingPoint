@@ -108,7 +108,7 @@ partial class WinHelper
     void LoadThread(Conversation c){
         if(Connection.IsCustom(c.model))Connection.RestoreModel(c.model);
         current=c;
-        windowK=c.windowK>=4&&c.windowK<=32?c.windowK:DefaultWindowK;model=Connection.IsCustom(c.model)?c.model:LocalChat.IsCloud(c.model)?c.model:"qwen";
+        windowK=c.windowK>=4&&c.windowK<=32?c.windowK:DefaultWindowK;model=Connection.IsCustom(c.model)?c.model:"";
         effort=LocalChat.Level(model,c.effort??(c.thinking?"on":"off"));
         replaying=true;
         try{
@@ -184,7 +184,7 @@ partial class WinHelper
                     if(searchable.IndexOf(activeQuery,StringComparison.OrdinalIgnoreCase)<0)item.Visibility=Visibility.Collapsed;
                     if(wait.Parent==list)list.Children.Remove(wait);
                     title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;
-                    stack.Children.Add(title);stack.Children.Add(Label(c.time.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+(c.windowK>0?"   "+LocalChat.ModelLabel(c.model)+" · "+(LocalChat.IsCloud(c.model)?"1M":c.windowK+"K"):"   旧会话"),11,"#555555"));
+                    stack.Children.Add(title);stack.Children.Add(Label(c.time.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+(c.windowK>0?"   "+LocalChat.ModelLabel(c.model)+" · "+(c.windowK+"K"):"   旧会话"),11,"#555555"));
                     item.Child=new Border{Child=stack,Padding=new Thickness(0,4,0,4),BorderThickness=new Thickness(0,0,0,1),BorderBrush=Hairline};
                     item.ToolTip=name.Length>80?name.Substring(0,80):name;
                     list.Children.Add(item);

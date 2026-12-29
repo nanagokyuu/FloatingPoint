@@ -10,7 +10,9 @@ using Map=System.Collections.Generic.Dictionary<string,object>;
 
 sealed partial class Endpoint {
     public string Protocol,Url,Key,Model;
-    public bool TestCode;
+#if FLOAT_TEST
+    internal HttpClient TestClient;
+#endif
     internal bool CloudTag { get{return (Model??"").EndsWith(":cloud",StringComparison.OrdinalIgnoreCase)||(Model??"").EndsWith("-cloud",StringComparison.OrdinalIgnoreCase);} }
     internal bool LocalService { get{return BaseAddress().IsLoopback&&!CloudTag;} }
     internal void ApplyLifetime(Map body){
@@ -90,17 +92,20 @@ sealed partial class Endpoint {
         if(gem)body=new Map{{"system_instruction",new{parts=new[]{new{text=system}}}},{"contents",messages}};
         if(ant){body["system"]=system;body["max_tokens"]=Model.StartsWith("claude-3-",StringComparison.OrdinalIgnoreCase)?4096:8192;}
         if(oll&&BaseAddress().IsLoopback){
+#if FLOAT_TEST
+            if(TestClient==null)
+#endif
             await OllamaRuntime.Ensure(BaseAddress(),token);
         }
         ApplyLifetime(body);
-        if(oll){body["options"]=new{num_ctx=k*1024};body["think"]=effort=="on";}
+        if(oll){body["options"]=schema==null?(object)new{num_ctx=k*1024}:new{num_ctx=k*1024,temperature=0,num_predict=2048};body["think"]=effort=="on";}
         if(Responses){
             body=new Map{{"model",Model},{"input",messages},{"instructions",system},{"stream",true},{"store",false}};
             if(effort=="low"||effort=="medium"||effort=="high")body["reasoning"]=new{effort};
         }else if(!gem&&!ant&&!oll){
             bool enabled=effort!="auto"&&effort!="off";
             if(Address().Host=="api.deepseek.com"||Model.StartsWith("deepseek-v4",StringComparison.OrdinalIgnoreCase))
-                body["thinking"]=new{type=enabled?"enabled":"disabled"};
+            {body["thinking"]=new{type=enabled?"enabled":"disabled"};if(enabled)body["reasoning_effort"]=effort;}
             else if(enabled)body["reasoning_effort"]=effort;
             else if(Model.StartsWith("gpt-5.",StringComparison.OrdinalIgnoreCase)&&!Model.Contains("pro"))body["reasoning_effort"]="none";
         }
@@ -121,7 +126,11 @@ sealed partial class Endpoint {
             req.Content=new StringContent(encoded,Encoding.UTF8,"application/json");
             req.Headers.ExpectContinue=false;
             if(!oll)req.Headers.Accept.ParseAdd("text/event-stream");
-            using(var res=await (req.RequestUri.IsLoopback?local:client).SendAsync(req,HttpCompletionOption.ResponseHeadersRead,token)){
+            var http=req.RequestUri.IsLoopback?local:client;
+#if FLOAT_TEST
+            http=TestClient??http;
+#endif
+            using(var res=await http.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,token)){
                 if(!res.IsSuccessStatusCode){
                     string detail="";
                     using(var fail=await res.Content.ReadAsStreamAsync())
@@ -144,6 +153,7 @@ sealed partial class Endpoint {
                     body.Remove(rejected);lock(unsupported)unsupported.Add(rejected);
                     continue;
                 }
+                bool complete=!oll;
                 var answer=new StringBuilder();
                 using(var stream=await res.Content.ReadAsStreamAsync())
                 using(token.Register(stream.Dispose))
@@ -189,10 +199,15 @@ sealed partial class Endpoint {
                         else piece=(Get(row,"choices","0","delta","content")??Get(row,"choices","0","message","content")) as string;
                         if(!String.IsNullOrEmpty(piece)){answer.Append(piece);emit(piece);}
                         if(answer.Length>2000000)throw new ApplicationException("回复过长");
+                        if(oll&&Object.Equals(Get(row,"done"),true)){
+                            if(Object.Equals(Get(row,"done_reason"),"length"))throw new ApplicationException("回复达到长度上限，已保留已生成的部分。");
+                            complete=true;
+                        }
                         if(kind=="response.completed"||Object.Equals(Get(row,"done"),true)||Object.Equals(Get(row,"type"),"message_stop"))break;
                     }
                 }
                 token.ThrowIfCancellationRequested();
+                if(!complete)throw new ApplicationException("本地回复中断，请检查模型服务。");
                 if(answer.Length==0)throw new ApplicationException("没有收到正文，请核对模型与协议。");
                 return answer.ToString();
             }

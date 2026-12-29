@@ -27,7 +27,13 @@ internal static class LocalCompiler {
             if(!String.IsNullOrEmpty(home))choices.Add(Path.Combine(home,"bin"));
         }
         foreach(var path in (Environment.GetEnvironmentVariable("PATH")??"").Split(';'))choices.Add(path.Trim().Trim('"'));
-        if(tool=="python")choices.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Python","Python314"));
+        if(tool=="python"){
+            string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Python");
+            if(Directory.Exists(root)){
+                var dirs=Directory.GetDirectories(root,"Python3*");
+                Array.Sort(dirs,(a,b)=>StringComparer.OrdinalIgnoreCase.Compare(b,a));choices.AddRange(dirs);
+            }
+        }
         foreach(var dir in choices){
             if(dir.Length<3||dir[1]!=':'||dir[2]!='\\'||dir.IndexOf("\\WindowsApps",StringComparison.OrdinalIgnoreCase)>=0)continue;
             try{var file=Path.Combine(dir,bin);if(File.Exists(file))return Path.GetFullPath(file);}catch(ArgumentException){}

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Net.Sockets;
 using System.Diagnostics;
@@ -9,7 +9,7 @@ using System.Security.Cryptography.X509Certificates;
 
 internal static class OllamaRuntime {
     internal const string KeepAlive="10m";
-    const string DefaultUrl="http://127.0.0.1:11434/api";
+    internal const string DefaultUrl="http://127.0.0.1:11434/api";
     static readonly SemaphoreSlim gate=new SemaphoreSlim(1,1);
     internal static bool Managed(Uri root){
         return root.Scheme=="http"&&root.Port==11434&&
@@ -78,14 +78,5 @@ internal static class OllamaRuntime {
     }
     internal static Task Ensure(Uri root,CancellationToken token){
         return Managed(root)?StartOnce(Listening,Launch,token):Task.FromResult(0);
-    }
-    internal static string SelectQwen(string[] ids,int tag){
-        foreach(var target in new[]{"qwen3.5:9b-"+tag+"k","qwen3.5:9b","qwen3.5:9b-16k","qwen3.5:9b-8k","qwen3.5:9b-32k","qwen3.5:9b-4k"})
-            if(Array.IndexOf(ids,target)>=0)return target;
-        throw new ApplicationException("本机缺少 Qwen 3.5 9B，请下载模型或在模型管理中选择其他模型。");
-    }
-    internal static async Task<string> ResolveQwen(int tag,CancellationToken token){
-        await Ensure(new Uri(DefaultUrl),token);
-        return SelectQwen(await Endpoint.DetectOllama(DefaultUrl,token),tag);
     }
 }
