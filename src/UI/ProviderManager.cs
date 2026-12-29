@@ -61,7 +61,9 @@ static partial class Connection {
             if(p==null)return;
             string host="";
             try{host=new Uri(p.Url).Host;}catch{}
-            rightHead.Text="已选模型 · "+p.Models.Count+"   ("+p.EffectiveProtocol+" · "+host+")";
+            bool hasLocal=p.Models.Exists(m=>p.LocalModel(m)),hasRemote=p.Models.Exists(m=>!p.LocalModel(m));
+            string tag=hasLocal&&hasRemote?"本地 / 云端":hasLocal?"本地":"云端";
+            rightHead.Text=tag+" · "+p.Models.Count+" 个模型  ("+p.EffectiveProtocol+" · "+host+")";
             right.Items.Clear();
             foreach(string id in p.Models)right.Items.Add((p==DefaultProvider&&p.Preferred==id?"★  ":"     ")+id);
             right.SelectedIndex=p.Models.IndexOf(p.Preferred);

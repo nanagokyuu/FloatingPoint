@@ -310,14 +310,43 @@ class ProductTests {
         meter.Observe("answer",false);
         Check(meter.Status(null,0,0,out detail).Contains("回答中"),"GenerationMeter answer state");
 
-        // 8. Legacy connection.bin + multi-provider ModelCatalog compatibility
+        // 8. Legacy connection.bin + multi-provider ModelCatalog + Local/Cloud memory + CloudRelay + CapabilityLabel
+        var mixed=new Endpoint{Protocol="Ollama",Url="http://127.0.0.1:11434/api",Model="qwen3:8b"};
+        Check(mixed.LocalModel("qwen3:8b")&&!mixed.LocalModel("qwen3:cloud"),"Ollama mixed local/:cloud routing");
+
         var ep1=new Endpoint{Protocol="Ollama",Url="http://127.0.0.1:11434/api",Model="qwen3:8b",Models=new List<string>{"qwen3:8b","deepseek-r1:14b"}};
-        var ep2=new Endpoint{Protocol="OpenAI",Url="https://ai-gateway.vercel.sh/v1",Key="vck_test",Model="anthropic/claude-sonnet-4",CustomHeaders="X-Env: dev",ProxyMode="direct"};
+        var ep2=new Endpoint{Protocol="OpenAI",Url="https://ai-gateway.vercel.sh/v1",Key="vck_test",Model="anthropic/claude-sonnet-4",Models=new List<string>{"anthropic/claude-sonnet-4","openai/gpt-5"},CustomHeaders="X-Env: dev",ProxyMode="direct"};
+        var epRelay=new Endpoint{Protocol="OpenAI",Url="http://127.0.0.1:1234/v1",Model="proxy-claude",CloudRelay=true};
         Connection.StoreProfile(ep1,null);
         Connection.StoreProfile(ep2,null);
-        Check(Connection.Groups.Count==2&&Connection.LoadDefault().Contains("qwen3:8b"),"ModelCatalog save & reload");
+        Connection.StoreProfile(epRelay,null);
+        Check(Connection.Groups.Count==3&&Connection.LoadDefault().Contains("qwen3:8b"),"ModelCatalog save & reload");
+        var relayBody=new Dictionary<string,object>();
+        epRelay.ApplyLifetime(relayBody);
+        Check(!epRelay.LocalService&&relayBody.Count==0,"CloudRelay disables LocalService and ttl/keep_alive");
+
+        // Independent Local/Cloud quick-switch memory & startup default isolation
+        Connection.Remember(Connection.Groups[0],"deepseek-r1:14b");
+        Connection.Remember(Connection.Groups[1],"openai/gpt-5");
         Connection.SetDefault(Connection.Groups[1],"anthropic/claude-sonnet-4");
         Check(Connection.LoadDefault().EndsWith("anthropic/claude-sonnet-4"),"ModelCatalog SetDefault with slash model");
+        string rememberedLocal,rememberedCloud;
+        var locGroup=Connection.Recent(false,out rememberedLocal);
+        var cldGroup=Connection.Recent(true,out rememberedCloud);
+        Check(locGroup!=null&&rememberedLocal=="deepseek-r1:14b","RecentLocal survives reload independently");
+        Check(cldGroup!=null&&rememberedCloud=="openai/gpt-5","RecentCloud survives reload independently");
+        // Removing remembered cloud provider falls back to remaining cloud relay, and removing all cloud never falls back to local
+        Connection.Remove(Connection.Groups[0]); // Groups[0] is now Vercel after SetDefault
+        var nextCloud=Connection.Recent(true,out rememberedCloud);
+        Check(nextCloud!=null&&nextCloud.CloudRelay&&rememberedCloud=="proxy-claude","Deleted cloud purges RecentCloud and selects remaining cloud");
+        Connection.Remove(nextCloud);
+        Check(Connection.Recent(true,out rememberedCloud)==null,"No cloud fallback to local");
+        // CapabilityLabel for Ollama and LM Studio
+        var js=new JavaScriptSerializer();
+        string ollCaps=Endpoint.CapabilityLabel("Ollama","qwen3:8b",js.DeserializeObject("{\"capabilities\":[\"completion\",\"vision\",\"thinking\"]}"));
+        Check(ollCaps=="文本 · 识图 · 思考","Ollama CapabilityLabel parsing");
+        string lmsCaps=Endpoint.CapabilityLabel("LM Studio","qwen3",js.DeserializeObject("{\"models\":[{\"key\":\"qwen3\",\"type\":\"llm\",\"capabilities\":{\"vision\":true,\"reasoning\":true}}]}"));
+        Check(lmsCaps=="文本 · 识图 · 思考","LM Studio CapabilityLabel parsing");
     }
 
     [STAThread] static int Main(){

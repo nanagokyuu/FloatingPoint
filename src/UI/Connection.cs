@@ -74,11 +74,12 @@ static partial class Connection {
     }
 
     // Adaptive Per-Monitor DPI-aware WPF dialog replacing legacy fixed-pixel WinForms form.
-    public static bool Edit(bool additional=false,Endpoint editing=null){
+    public static bool Edit(bool additional=false,Endpoint editing=null,bool? cloud=null){
         var old=additional?null:editing??Endpoint.Active;
+        string headingText=old!=null?"编辑供应商":cloud==true?"配置云端模型":cloud==false?"配置本地模型":"连接本地或云端模型";
         var win=new Window{
-            Title=old==null?"浮点 · 添加模型供应商":"浮点 · 编辑供应商",
-            Width=820,Height=620,MinWidth=680,MinHeight=500,
+            Title="浮点 · "+headingText,
+            Width=820,Height=640,MinWidth=680,MinHeight=520,
             WindowStartupLocation=WindowStartupLocation.CenterScreen,
             Background=Brushes.White,FontFamily=new FontFamily("Microsoft YaHei UI"),FontSize=13,
             Topmost=true,ResizeMode=ResizeMode.CanResize
@@ -95,7 +96,7 @@ static partial class Connection {
         leftScroll.Content=left;
         Grid.SetColumn(leftScroll,0);root.Children.Add(leftScroll);
 
-        left.Children.Add(new TextBlock{Text=old==null?"连接本地或云端模型":"编辑供应商",FontSize=20,FontWeight=FontWeights.Bold,Margin=new Thickness(0,0,0,10)});
+        left.Children.Add(new TextBlock{Text=headingText,FontSize=20,FontWeight=FontWeights.Bold,Margin=new Thickness(0,0,0,10)});
 
         Func<string,TextBlock> fieldLabel=t=>new TextBlock{Text=t,Foreground=new SolidColorBrush(Color.FromRgb(75,83,96)),FontSize=12,Margin=new Thickness(0,6,0,3)};
 
@@ -120,7 +121,16 @@ static partial class Connection {
         Grid.SetColumn(protoStack,2);presetGrid.Children.Add(protoStack);
         left.Children.Add(presetGrid);
 
-        left.Children.Add(fieldLabel("API URL（支持局域网 HTTP、自定义端口与 ?query 参数）"));
+        var urlHead=new DockPanel{Margin=new Thickness(0,6,0,3)};
+        var relayCheck=new CheckBox{
+            Content="本机/局域网代理转发至云端",FontSize=11.5,Visibility=Visibility.Collapsed,
+            VerticalAlignment=VerticalAlignment.Center,
+            ToolTip="使用本机 OneAPI / LiteLLM / 反代转发云端模型时勾选：归类为云端且不发送 keep_alive/ttl"
+        };
+        DockPanel.SetDock(relayCheck,Dock.Right);
+        urlHead.Children.Add(relayCheck);
+        urlHead.Children.Add(new TextBlock{Text="API URL（支持局域网 HTTP、自定义端口与 ?query）",Foreground=new SolidColorBrush(Color.FromRgb(75,83,96)),FontSize=12});
+        left.Children.Add(urlHead);
         var urlBox=new TextBox{Padding=new Thickness(6,5,6,5)};
         left.Children.Add(urlBox);
 
@@ -144,6 +154,8 @@ static partial class Connection {
         DockPanel.SetDock(scanBtn,Dock.Right);
         modelRow.Children.Add(discoverBtn);modelRow.Children.Add(scanBtn);modelRow.Children.Add(modelBox);
         left.Children.Add(modelRow);
+        var capText=new TextBlock{Foreground=new SolidColorBrush(Color.FromRgb(95,103,115)),FontSize=11.5,Margin=new Thickness(2,4,0,0),TextTrimming=TextTrimming.CharacterEllipsis};
+        left.Children.Add(capText);
 
         // Advanced compatibility expander
         var advPanel=new StackPanel{Margin=new Thickness(4,6,4,4)};
@@ -205,7 +217,7 @@ static partial class Connection {
         win.Content=root;
 
         bool applying=false;
-        int revision=0;
+        int revision=0,inspectId=0;
         var stop=new CancellationTokenSource();
         win.Closed+=delegate{stop.Cancel();};
 
@@ -219,8 +231,44 @@ static partial class Connection {
             ProxyMode=selectedProxyMode(),
             ProxyUrl=(proxyUrlBox.Text??"").Trim(),
             AllowHttp=allowHttpCheck.IsChecked==true,
-            AutoStartLocal=autoOllamaCheck.IsChecked==true
+            AutoStartLocal=autoOllamaCheck.IsChecked==true,
+            CloudRelay=relayCheck.IsChecked==true
         };
+
+        Action inspectLocal=async delegate{
+            int reqId=++inspectId;
+            capText.Text="";
+            if(String.IsNullOrWhiteSpace(modelBox.Text))return;
+            var e=buildEndpoint();
+            try{
+                if(!e.LocalService){capText.Text="云端 · 能力以服务商实际支持为准";return;}
+                var rootUri=e.BaseAddress();
+                bool probeable=e.EffectiveProtocol=="Ollama"||(e.EffectiveProtocol=="OpenAI"&&rootUri.AbsolutePath.TrimEnd('/')=="/v1"&&rootUri.Port==1234);
+                if(!probeable){capText.Text="本机/局域网 · 能力由本地引擎管理";return;}
+                await Task.Delay(300);
+                if(reqId!=inspectId||stop.IsCancellationRequested)return;
+                using(var cts=CancellationTokenSource.CreateLinkedTokenSource(stop.Token)){
+                    cts.CancelAfter(3500);
+                    string caps=await e.DescribeLocal(cts.Token);
+                    if(reqId==inspectId&&!stop.IsCancellationRequested)
+                        capText.Text="本机 · "+(caps.Length>0?caps:"能力待测试");
+                }
+            }catch{
+                if(reqId==inspectId&&!stop.IsCancellationRequested)capText.Text="能力待测试";
+            }
+        };
+
+        Action syncRelayVisibility=()=>{
+            Uri u;
+            bool isLocalHost=Uri.TryCreate((urlBox.Text??"").Trim(),UriKind.Absolute,out u)&&Endpoint.IsPrivateOrLocalHost(u);
+            relayCheck.Visibility=isLocalHost?Visibility.Visible:Visibility.Collapsed;
+            if(!isLocalHost)relayCheck.IsChecked=false;
+        };
+        urlBox.TextChanged+=delegate{syncRelayVisibility();if(!applying)inspectLocal();};
+        relayCheck.Checked+=delegate{if(!applying)inspectLocal();};
+        relayCheck.Unchecked+=delegate{if(!applying)inspectLocal();};
+        modelBox.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,new TextChangedEventHandler((s,ev)=>{if(!applying)inspectLocal();}));
+        modelBox.SelectionChanged+=delegate{if(!applying)inspectLocal();};
 
         Action<string[]> fillModels=ids=>{
             string prev=(modelBox.Text??"").Trim();
@@ -229,10 +277,11 @@ static partial class Connection {
             modelBox.Text=prev.Length==0&&ids.Length>0?ids[0]:prev;
             chooser.Fill(ids);
             tipText.Text=ids.Length==0?"未发现模型，可手填":ids.Length+" 个模型";
+            inspectLocal();
         };
 
         Action<bool> setBusy=busy=>{
-            presetBox.IsEnabled=protoBox.IsEnabled=urlBox.IsEnabled=keyBox.IsEnabled=modelBox.IsEnabled=!busy;
+            presetBox.IsEnabled=protoBox.IsEnabled=urlBox.IsEnabled=keyBox.IsEnabled=modelBox.IsEnabled=relayCheck.IsEnabled=!busy;
             scanBtn.IsEnabled=discoverBtn.IsEnabled=visionBtn.IsEnabled=testBtn.IsEnabled=saveBtn.IsEnabled=!busy;
             chooser.IsEnabled=!busy;
         };
@@ -293,9 +342,11 @@ static partial class Connection {
             try{
                 protoBox.SelectedItem=p.Protocol;
                 urlBox.Text=p.DefaultUrl;
+                relayCheck.IsChecked=false;
+                syncRelayVisibility();
                 keyBox.Clear();modelBox.Text="";modelBox.Items.Clear();chooser.Reset();
                 infoText.Text=p.Hint+"（可直接保存或点「获取模型」/「测试连接」）";
-                tipText.Text="";
+                tipText.Text="";capText.Text="";
             }finally{applying=false;}
             if(p.IsLocal&&win.IsLoaded)runScan();
         };
@@ -339,6 +390,8 @@ static partial class Connection {
                 CheckKey(old,e);
                 e.Address();
                 Endpoint.ParseCustomHeaders(e.CustomHeaders);
+                if(cloud.HasValue&&e.LocalService==cloud.Value)
+                    throw new ApplicationException(cloud.Value?"请填写云端地址，或勾选「本机/局域网代理转发至云端」。":"请使用本机/局域网地址并选择本地模型。");
                 e.Models=chooser.Selected(e.Model);
                 e.Label=chooser.ProviderName;
                 StoreProfile(e,old);
@@ -359,21 +412,29 @@ static partial class Connection {
                 headersBox.Text=old.CustomHeaders??"";
                 allowHttpCheck.IsChecked=old.AllowHttp;
                 autoOllamaCheck.IsChecked=old.AutoStartLocal;
+                relayCheck.IsChecked=old.CloudRelay;
+                syncRelayVisibility();
                 proxyModeBox.SelectedIndex=old.ProxyMode=="direct"?1:old.ProxyMode=="custom"?2:0;
                 proxyUrlBox.Text=old.ProxyUrl??"";
                 if(!String.IsNullOrWhiteSpace(old.CustomHeaders)||!String.IsNullOrWhiteSpace(old.ProxyMode)||old.AllowHttp||old.AutoStartLocal)
                     expander.IsExpanded=true;
                 chooser.Restore(old);
             }else{
-                presetBox.SelectedIndex=0;
-                protoBox.SelectedItem=Endpoint.Presets[0].Protocol;
-                urlBox.Text=Endpoint.Presets[0].DefaultUrl;
+                int defaultIdx=0;
+                if(cloud==true){
+                    for(int i=0;i<Endpoint.Presets.Length;i++)if(!Endpoint.Presets[i].IsLocal){defaultIdx=i;break;}
+                }
+                presetBox.SelectedIndex=defaultIdx;
+                protoBox.SelectedItem=Endpoint.Presets[defaultIdx].Protocol;
+                urlBox.Text=Endpoint.Presets[defaultIdx].DefaultUrl;
+                syncRelayVisibility();
             }
         }finally{applying=false;}
 
         win.Loaded+=delegate{
-            if(old==null)runDiscover();
+            if(old==null){if(cloud!=true)runDiscover();}
             else if(old.LocalService)runScan();
+            inspectLocal();
         };
         return win.ShowDialog()==true;
     }

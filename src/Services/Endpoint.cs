@@ -15,15 +15,24 @@ sealed partial class Endpoint {
     public string ProxyUrl {get;set;}
     public bool AllowHttp {get;set;}
     public bool AutoStartLocal {get;set;}
+    public bool CloudRelay {get;set;}
 #if FLOAT_TEST
     internal HttpClient TestClient;
 #endif
-    internal bool CloudTag { get{return (Model??"").EndsWith(":cloud",StringComparison.OrdinalIgnoreCase)||(Model??"").EndsWith("-cloud",StringComparison.OrdinalIgnoreCase);} }
-    internal bool LocalService { get{try{return IsPrivateOrLocalHost(BaseAddress())&&!CloudTag;}catch{return false;}} }
+    internal bool CloudTag { get{return IsCloudTagged(Model);} }
+    internal static bool IsCloudTagged(string id){
+        string s=id??"";
+        return s.EndsWith(":cloud",StringComparison.OrdinalIgnoreCase)||s.EndsWith("-cloud",StringComparison.OrdinalIgnoreCase);
+    }
+    internal bool LocalModel(string id){
+        try{return !CloudRelay&&IsPrivateOrLocalHost(BaseAddress())&&!IsCloudTagged(id);}
+        catch{return false;}
+    }
+    internal bool LocalService { get{return LocalModel(Model);} }
     internal void ApplyLifetime(Map body){
         if(!LocalService)return;
         if(EffectiveProtocol=="Ollama")body["keep_alive"]=OllamaRuntime.KeepAlive;
-        if(Protocol=="LM Studio"||(BaseAddress().IsLoopback&&BaseAddress().Port==1234))body["ttl"]=600;
+        if(Protocol=="LM Studio"||(BaseAddress().Port==1234&&EffectiveProtocol=="OpenAI"))body["ttl"]=600;
     }
     public string ProviderId {get;set;}
     public List<string> Models {get;set;}

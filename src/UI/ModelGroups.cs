@@ -20,6 +20,8 @@ partial class WinHelper {
                 var tick=Label(active?"✓":"",12,Ink,true);tick.Width=19;
                 Add(row,tick,Dock.Left);
                 if(preferred)Add(row,Label("★",11,Ink),Dock.Right);
+                var loc=Label(p.LocalModel(id)?"本地":"云端",10,Ink);
+                loc.Opacity=.65;loc.Margin=new Thickness(4,0,2,0);Add(row,loc,Dock.Right);
                 var text=Label(id,12,Ink,active);
                 text.TextWrapping=TextWrapping.NoWrap;text.TextTrimming=TextTrimming.CharacterEllipsis;
                 row.Children.Add(text);pick.Child=row;pick.ToolTip=id;

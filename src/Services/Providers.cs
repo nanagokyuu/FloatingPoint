@@ -251,6 +251,45 @@ sealed partial class Endpoint {
         }
     }
 
+    internal static string CapabilityLabel(string protocol,string id,object payload){
+        var labels=new List<string>();
+        if(CanonicalProtocol(protocol)=="Ollama"){
+            var caps=Get(payload,"capabilities") as object[];
+            if(caps==null)return "";
+            if(Array.IndexOf(caps,"completion")>=0)labels.Add("文本");
+            if(Array.IndexOf(caps,"vision")>=0)labels.Add("识图");
+            if(Array.IndexOf(caps,"thinking")>=0)labels.Add("思考");
+            if(Array.IndexOf(caps,"embedding")>=0)labels.Add("向量");
+        }else{
+            foreach(var item in Get(payload,"models") as object[]??new object[0]){
+                if(!Object.Equals(Get(item,"key"),id)&&!Object.Equals(Get(item,"id"),id))continue;
+                if(Object.Equals(Get(item,"type"),"llm"))labels.Add("文本");
+                if(Object.Equals(Get(item,"capabilities","vision"),true))labels.Add("识图");
+                if(Object.Equals(Get(item,"capabilities","reasoning"),true))labels.Add("思考");
+                break;
+            }
+        }
+        return String.Join(" · ",labels);
+    }
+
+    internal async Task<string> DescribeLocal(CancellationToken token){
+        var root=BaseAddress();
+        bool oll=EffectiveProtocol=="Ollama";
+        bool studio=!oll&&EffectiveProtocol=="OpenAI"&&root.AbsolutePath.TrimEnd('/')=="/v1"&&(Protocol=="LM Studio"||root.Port==1234);
+        if(!LocalService||String.IsNullOrWhiteSpace(Model)||(!oll&&!studio))return "";
+        var json=new JavaScriptSerializer{MaxJsonLength=4194304};
+        var uri=oll?new Uri(root.AbsoluteUri.TrimEnd('/')+"/show"):new Uri(root.GetLeftPart(UriPartial.Authority)+"/api/v1/models");
+        using(var req=new HttpRequestMessage(oll?HttpMethod.Post:HttpMethod.Get,uri)){
+            Authenticate(req);
+            if(oll)req.Content=new StringContent(json.Serialize(new{model=Model}),Encoding.UTF8,"application/json");
+            using(var res=await ClientFor(uri).SendAsync(req,token).ConfigureAwait(false)){
+                if(!res.IsSuccessStatusCode)return "";
+                var payload=json.DeserializeObject(await res.Content.ReadAsStringAsync().ConfigureAwait(false));
+                return CapabilityLabel(oll?"Ollama":"LM Studio",Model,payload);
+            }
+        }
+    }
+
     internal static Task<string[]> DetectOllama(string address,CancellationToken token){
         var e=new Endpoint{Protocol="Ollama",Url=address};
         if(!IsPrivateOrLocalHost(e.BaseAddress()))throw new ApplicationException("自动检测仅支持本机或局域网地址");

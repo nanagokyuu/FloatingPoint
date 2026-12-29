@@ -1,4 +1,4 @@
-﻿# 浮点 · FloatingPoint（独立高兼容版 v2.3.0）
+﻿# 浮点 · FloatingPoint（独立高兼容版 v2.3.1）
 
 Windows 桌面悬浮 AI 助手（提供 **x64** 与 **ARM64** 原生安装包/便携包），面向**本地推理优先**与**管理员特权窗口穿透场景**深度重构。支持无焦点/标准双输入模式、跨 UIPI 拖拽图片与文档、Per-Monitor V2 多屏适配、系统/麦克风双源录音与分段 API 转写、自定义全局快捷键、模拟打字以及默认关闭的低完整性代码验证沙箱。
 
@@ -9,6 +9,7 @@ Windows 桌面悬浮 AI 助手（提供 **x64** 与 **ARM64** 原生安装包/�
   - 内置本地推理预设并支持本机自动扫描：`Ollama`（`11434`）、`LM Studio`（`1234`）、`llama.cpp`（`8080`）、`Strata`（`8080`，兼容 OpenAI 与 Anthropic `/v1/messages`）、`vLLM / SGLang`（`8000`）。
   - 云端网关预设包含 `Vercel AI Gateway`（`https://ai-gateway.vercel.sh/v1`，完整支持 `provider/model` ID）、`OpenRouter`、`OpenAI`、`Anthropic`、`Gemini`、`DeepSeek`、`Azure OpenAI`（支持 `?api-version=` 与自定义 `api-key` Header）、`阿里云百炼`、`硅基流动`、`Groq` 与自定义网关。
   - 支持局域网 HTTP 自动绕过系统代理、自定义 HTTP Headers、自定义代理、同源 307/308 重定向、全协议思考流 + 本地内联 `<think>` 自动分流、零投毒 400/422 参数降级，以及保存与测试解耦。
+  - **本地 / 云端一键快捷切换与独立记忆**：聊天框模型菜单顶部提供「本地」「云端」快捷入口，各自记住上次手动选用的模型并与启动默认模型解耦；支持勾选「本机/局域网代理转发至云端（`CloudRelay`）」防止本地反代误归类；配置页自动探测 Ollama / LM Studio 模型能力标签（`文本 · 识图 · 思考`）。
 - **管理员场景全套系统级兼容**：
   - 保留 `requireAdministrator`，全局钩子打字与 `SendInput` 模拟输入均可穿透管理员窗口；同时提供**标准焦点输入模式**一键切换（原生兼容系统中文输入法与反作弊环境）。
   - 原生 `RevokeDragDrop` + `ChangeWindowMessageFilterEx` + `WM_DROPFILES` 解决 UIPI 跨特权拖拽，可直接从普通资源管理器拖入图片和文档。
