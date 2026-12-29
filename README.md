@@ -1,5 +1,15 @@
 ﻿# 浮点 · FloatingPoint
 
+## 桌面版 2.1.2 · 本地 / 云端配置参考
+
+[下载桌面 ZIP](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.1.2/FloatingPoint-Desktop-2.1.2-win-x64.zip) · [桌面源码](https://github.com/w2697134/FloatingPoint/tree/desktop-standalone) · [本地参考](https://github.com/w2697134/FloatingPoint/blob/desktop-v2.1.2/src/reference/LOCAL.md) · [云端参考](https://github.com/w2697134/FloatingPoint/blob/desktop-v2.1.2/src/reference/CLOUD.md)
+
+需要本地按需加载、空闲 10 分钟卸载或复制参考配置，请选上面的桌面 ZIP，完整解压后运行浮点.exe。右键浮点 → 其他 → 模型管理 → 复制本地参考 / 复制云端参考。默认本机 Ollama 选原生协议，地址 http://127.0.0.1:11434/api。发消息触发加载，10 分钟只控制空闲卸载，不必另设定时任务。LM Studio 需开 JIT 和服务器；其他后端按各自能力配置。桌面版需要管理员权限，会自动验证生成的代码，仅连接可信模型。不含内置 Agent、转写引擎和模型权重。
+
+## 以下为 main 分支 2.0.0 安装版说明
+
+需要内置 Agent 或选装录音转写时才选 2.0.0。该版本没有桌面版的按需启动与十分钟驻留逻辑。
+
 [给另一台电脑的 Agent 安装与验收说明](AGENT-SETUP.md) · 配置页可点「复制给 Agent」，无需附上密钥。
 
 右键浮点 → 其他 → 模型管理，可添加、编辑或删除供应商。一次填写地址和密钥，获取列表后搜索并勾选多个模型。「全选」只影响当前搜索结果，也能手填模型 ID。保存时仅请求首选模型，其他模型在实际调用时验证。选中已保存模型，点「设为默认模型」指定启动默认。请至少保留一个可用供应商。
@@ -8,7 +18,7 @@
 
 Windows x64 桌面悬浮助手。双击浮点聊天，右键打开工具。支持截图、系统录音、文件和图片、Markdown 与公式、会话历史、模拟输入，以及可选的本机代码验证。
 
-[下载安装包](https://github.com/w2697134/FloatingPoint/releases/latest/download/FloatingPoint-Setup.exe) · [免安装 ZIP](https://github.com/w2697134/FloatingPoint/releases/latest/download/FloatingPoint-win-x64.zip)
+[下载安装包](https://github.com/w2697134/FloatingPoint/releases/download/v2.0.0/FloatingPoint-Setup.exe) · [免安装 ZIP](https://github.com/w2697134/FloatingPoint/releases/download/v2.0.0/FloatingPoint-win-x64.zip)
 
 ## 完整版 2.0
 
