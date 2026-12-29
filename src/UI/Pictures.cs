@@ -12,6 +12,18 @@ sealed class Picture
 {
     public BitmapSource Preview;
     public string Data,Mime;
+    private Picture(){}
+    public static Picture FromEncoded(string base64){
+        if(String.IsNullOrEmpty(base64))throw new InvalidDataException();
+        var raw=Convert.FromBase64String(base64);
+        using(var ms=new MemoryStream(raw)){
+            return new Picture{
+                Data=base64,
+                Mime=base64.StartsWith("/9j/")?"image/jpeg":"image/png",
+                Preview=Read(ms,420)
+            };
+        }
+    }
     public Picture(BitmapSource source)
     {
         double scale=Math.Min(1,2048.0/Math.Max(source.PixelWidth,source.PixelHeight));
@@ -53,12 +65,14 @@ partial class WinHelper
     WrapPanel tray;
     void EnablePictures(){
         foreach(var window in new[]{pet,panel}){
-            window.AllowDrop=true;
-            window.PreviewDragOver+=(o,e)=>{
-                if(!e.Data.GetDataPresent(DataFormats.FileDrop)&&!e.Data.GetDataPresent(DataFormats.Bitmap)&&!e.Data.GetDataPresent("PNG"))return;
-                e.Effects=DragDropEffects.Copy;e.Handled=true;
+            // Use native WM_DROPFILES instead of WPF OLE AllowDrop so Medium Explorer can drop into elevated windows across UIPI.
+            window.AllowDrop=false;
+            window.EnableUiPiFileDrop();
+            window.FilesDropped+=async files=>{
+                if(quitting||files==null||files.Length==0)return;
+                if(menu||!panel.IsVisible)Chat();
+                await ImportLocal(files);
             };
-            window.PreviewDrop+=(o,e)=>{try{if(Receive(e.Data))e.Handled=true;}catch(ExternalException){Notice("无法读取拖入的图片。");}};
         }
     }
     async void PasteHere(){
@@ -169,6 +183,7 @@ partial class WinHelper
         Refresh();
     }
     void AddPhoto(Picture pic){
+        if(webReady){if(!replaying)Refresh();return;}
         var view=new Image{Source=pic.Preview,MaxHeight=150,Stretch=Stretch.Uniform,StretchDirection=System.Windows.Controls.StretchDirection.DownOnly};
         var b=new Border{Child=view,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,0,3,7),
             Background=Brushes.Transparent,CornerRadius=new CornerRadius(9),Padding=new Thickness(4),Cursor=Cursors.Hand};

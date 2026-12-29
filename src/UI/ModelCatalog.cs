@@ -12,39 +12,53 @@ static partial class Connection {
     internal static Endpoint DefaultProvider {get{return groups.Count==0?null:groups[0];}}
     sealed class Profiles {public List<Endpoint> Saved {get;set;}}
     static bool SameProvider(Endpoint a,Endpoint b){
-        return a.Protocol==b.Protocol&&a.BaseAddress()==b.BaseAddress()&&
-            (a.Key??"")== (b.Key??"");
+        return a.EffectiveProtocol==b.EffectiveProtocol&&a.BaseAddress()==b.BaseAddress()&&
+            (a.Key??"")==(b.Key??"")&&(a.CustomHeaders??"")==(b.CustomHeaders??"");
     }
     static void Normalize(Endpoint e){
+        e.Protocol=Endpoint.CanonicalProtocol(e.Protocol);
         e.Address();
         e.Preferred=e.Model;
         e.Models=new[]{e.Model}.Concat(e.Models??new List<string>()).Where(m=>!String.IsNullOrWhiteSpace(m))
             .Select(m=>m.Trim()).Distinct(StringComparer.Ordinal).ToList();
+        if(String.IsNullOrEmpty(e.ProviderId))e.ProviderId=Guid.NewGuid().ToString("N");
     }
     static Endpoint LoadSaved(){
         string raw=Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(FileName),null,DataProtectionScope.CurrentUser));
-        var saved=json.Deserialize<Profiles>(raw).Saved??new List<Endpoint>();
-        saved.Insert(0,json.Deserialize<Endpoint>(raw));
+        var saved=new List<Endpoint>();
+        var wrapper=json.Deserialize<Profiles>(raw);
+        if(wrapper!=null&&wrapper.Saved!=null)saved.AddRange(wrapper.Saved);
+        var root=json.Deserialize<Endpoint>(raw);
+        if(root!=null&&!String.IsNullOrWhiteSpace(root.Url))saved.Insert(0,root);
         var result=new List<Endpoint>();
         foreach(var e in saved){
+            if(e==null||String.IsNullOrWhiteSpace(e.Url))continue;
             Normalize(e);
-            if(String.IsNullOrEmpty(e.ProviderId))throw new InvalidDataException();
             var found=result.Find(x=>SameProvider(x,e));
             if(found==null)result.Add(e);
             else found.Models=found.Models.Concat(e.Models).Distinct(StringComparer.Ordinal).ToList();
         }
+        if(result.Count==0)throw new InvalidDataException("没有有效的模型配置");
         groups=result;
         return result[0];
     }
     static Endpoint Snapshot(Endpoint e){
-        return new Endpoint{ProviderId=e.ProviderId,Label=e.Label,Protocol=e.Protocol,Url=e.Url,Key=e.Key,Model=e.Preferred,Models=e.Models};
+        return new Endpoint{
+            ProviderId=e.ProviderId,Label=e.Label,Protocol=e.EffectiveProtocol,
+            Url=e.Url,Key=e.Key,Model=e.Preferred??e.Model,Models=e.Models,
+            CustomHeaders=e.CustomHeaders,ProxyMode=e.ProxyMode,ProxyUrl=e.ProxyUrl,
+            AllowHttp=e.AllowHttp,AutoStartLocal=e.AutoStartLocal
+        };
     }
     static void Persist(List<Endpoint> next){
         if(next.Count==0)throw new ApplicationException("请先添加另一个供应商。");
         var root=Snapshot(next[0]);
-        var raw=json.Serialize(new{root.ProviderId,root.Protocol,root.Url,root.Key,root.Model,root.Models,root.Label,
-            Saved=next.Skip(1).Select(Snapshot).ToArray()});
-        Directory.CreateDirectory(Endpoint.Root);
+        var raw=json.Serialize(new{
+            root.ProviderId,root.Protocol,root.Url,root.Key,root.Model,root.Models,root.Label,
+            root.CustomHeaders,root.ProxyMode,root.ProxyUrl,root.AllowHttp,root.AutoStartLocal,
+            Saved=next.Skip(1).Select(Snapshot).ToArray()
+        });
+        AppPaths.EnsureSensitiveDirectory(Endpoint.Root);
         AtomicFile.Write(FileName,ProtectedData.Protect(Encoding.UTF8.GetBytes(raw),null,DataProtectionScope.CurrentUser));
         groups=next;
     }
@@ -74,7 +88,7 @@ static partial class Connection {
     internal static void Remove(Endpoint e){
         var next=new List<Endpoint>(groups);
         if(!next.Remove(e))throw new InvalidOperationException();
-        if(next.Count==0){File.Delete(FileName);groups=next;Endpoint.Active=null;return;}
+        if(next.Count==0){if(File.Exists(FileName))File.Delete(FileName);groups=next;Endpoint.Active=null;return;}
         Persist(next);
         if(Endpoint.Active==e)Activate(groups[0],groups[0].Preferred);
     }

@@ -37,9 +37,14 @@ partial class WinHelper
         Privacy.Protect(strip);SetupClips(strip);
         voiceKeyOn=BindShortcut(VoiceKey);
         var voiceItem=strip.Items.Add("录音控制条",null,(o,e)=>ToggleVoiceBar());
+        var inputModeItem=strip.Items.Add("输入模式：无焦点钩子",null,(o,e)=>{
+            SaveInputMode(!standardInput);
+            if(panel.IsVisible&&!menu)Notice(standardInput?"已切换为标准焦点输入（原生输入法）":"已切换为无焦点钩子输入");
+        });
         strip.Opening+=delegate{
             chatItem.Text="打开聊天    "+ShortcutHint(HotkeyId);
             voiceItem.Text="录音控制条    "+ShortcutHint(VoiceKey);
+            inputModeItem.Text=standardInput?"输入模式：标准焦点（点击切无焦点）":"输入模式：无焦点钩子（点击切标准）";
         };
         strip.Items.Add(new Forms.ToolStripSeparator());
         strip.Items.Add("退出", null, (o, e) => ExitApp());

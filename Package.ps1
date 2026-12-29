@@ -1,13 +1,25 @@
 ﻿$ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
+$stage=$null
 try{
+    & ./src/Build.ps1 -TestBuild
+    & ./tests/ProductTests.exe
+    if($LASTEXITCODE){throw 'Test failed'}
     & ./src/Build.ps1
     $out=New-Item -ItemType Directory -Path 'dist' -Force
-    $dir=New-Item -ItemType Directory -Path (Join-Path $out.FullName ([guid]::NewGuid().ToString('N')))
-    Copy-Item src/浮点.exe,src/FloatingPoint.ico,src/native,src/reference,README.md,AGENTS.md $dir.FullName -Recurse
-    Copy-Item src/lib/Notices.txt "$dir/Library-Notices.txt"
-    Copy-Item src/web/dist/notices.txt "$dir/Web-Notices.txt"
-    $name='FloatingPoint-Desktop-2.2.0-win-x64.zip'
-    Compress-Archive "$dir/*" "dist/$name" -Force
-    "$((Get-FileHash "dist/$name").Hash)  $name"|Set-Content dist/SHA256SUMS.txt -Encoding ascii
-}finally{Pop-Location}
+    $stage=New-Item -ItemType Directory -Path (Join-Path $out.FullName ("stage-"+[guid]::NewGuid().ToString('N'))) -Force
+    Copy-Item src/浮点.exe,src/FloatingPoint.ico,src/native,README.md -Destination $stage.FullName -Recurse
+    Copy-Item src/lib/Notices.txt "$($stage.FullName)/Library-Notices.txt"
+    Copy-Item src/web/dist/notices.txt "$($stage.FullName)/Web-Notices.txt"
+    $zip='dist/FloatingPoint-win-x64.zip'
+    Compress-Archive "$($stage.FullName)/*" $zip -Force
+    $exe='dist/FloatingPoint-Setup.exe'
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize+ /codepage:65001 /t:winexe /platform:x64 /win32icon:src/FloatingPoint.ico /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:Microsoft.CSharp.dll "/resource:$zip,app.zip" "/out:$exe" Installer.cs
+    if($LASTEXITCODE){throw 'Installer build failed'}
+    $proc=Start-Process -FilePath (Resolve-Path $exe).Path -ArgumentList '--verify' -Wait -PassThru -WindowStyle Hidden
+    if($proc.ExitCode){throw 'Installer verification failed'}
+    Get-FileHash $exe,$zip|ForEach-Object {"$($_.Hash)  $(Split-Path $_.Path -Leaf)"}|Set-Content dist/SHA256SUMS.txt -Encoding ascii
+}finally{
+    if($stage -and (Test-Path $stage.FullName)){Remove-Item -LiteralPath $stage.FullName -Recurse -Force -ErrorAction SilentlyContinue}
+    Pop-Location
+}

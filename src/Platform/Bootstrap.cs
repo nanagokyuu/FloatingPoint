@@ -26,13 +26,19 @@ static class Bootstrap {
     }
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetErrorMode();
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetErrorMode(uint mode);
+    internal static void EnableModernTls(){
+        try{System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.SystemDefault;}
+        catch{System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;}
+    }
     [STAThread] static void Main()
     {
+        AppContext.SetSwitch("Switch.System.Windows.DoNotScaleForDpiChanges",false);
+        EnableModernTls();
         // Children inherit this process-local setting: report loader errors instead of blocking on system dialogs.
         SetErrorMode(GetErrorMode()|1u);
-        RunSingle(@"Local\WinHelper.A6425.Panel",@"Local\FloatWake.A6425",signal=>{
+        RunSingle(AppPaths.MutexName,AppPaths.WakeName,signal=>{
             var card=new LaunchCard();
-            var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WinHelper");
+            var dir=AppPaths.Root;
             if(SkipLaunch(dir))card.finished=true;
             else{card.tint=InitialTint(dir);card.Begin();}
             try{

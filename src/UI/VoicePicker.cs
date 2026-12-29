@@ -16,7 +16,7 @@ partial class WinHelper{
     Border audioAttach;
     TextBlock choiceStatus;
     List<string> chosen;
-    static string AudioDuration(FileInfo f){return VoiceTime((int)Math.Round(f.Length/32000.0));}
+    static string AudioDuration(FileInfo f){return VoiceTime((int)Math.Round(SafeWavSeconds(f)));}
     string AudioText(string name){
         if(String.IsNullOrEmpty(name)||name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||Path.GetFileName(name)!=name||!name.EndsWith(".wav",StringComparison.OrdinalIgnoreCase))return "";
         string path=Path.Combine(RecordingDir,name),txt=Path.ChangeExtension(path,".txt");

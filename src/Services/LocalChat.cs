@@ -10,6 +10,8 @@ using System.Web.Script.Serialization;
 sealed class LocalChat
 {
     public const string FocusPrompt = "你是对话助手。自然简洁地回答，按需用 Markdown 和 LaTeX。只给用户需要的答案和解释，不输出内部思考，不声称执行过操作。";
+    // Explicit opt-in gate: disabled by default so AI-generated code never auto-executes silently.
+    public static bool CodeVerifyEnabled;
     public static bool IsCloud(string id){return Connection.IsCustom(id)&&Endpoint.Active!=null&&!Endpoint.Active.LocalService;}
     public static string ModelLabel(string id){return Connection.IsCustom(id)?Connection.ModelName(id):"未选择模型";}
     public static string Level(string id,string effort){return String.IsNullOrEmpty(effort)?"off":effort;}
@@ -50,6 +52,7 @@ sealed class LocalChat
         Verification=null;Trials=null;CheckStage=null;
         var sent=new StringBuilder();var held=new StringBuilder();
         Action<string> route=chunk=>{
+            if(!CodeVerifyEnabled){append(chunk);return;}
             if(CheckStage!=null)return;
             held.Append(chunk);
             string part=held.ToString();
@@ -70,7 +73,7 @@ sealed class LocalChat
             string prefix=sent.ToString().TrimStart();
             string tail=answer.StartsWith(prefix,StringComparison.Ordinal)?answer.Substring(prefix.Length):answer;
             string candidate=CodeCheck.Candidate(tail);
-            if(candidate!=null){
+            if(candidate!=null&&CodeVerifyEnabled){
                 int generated=GeneratedCount;
                 double elapsed=EvalSeconds;
                 Verification="未验证";

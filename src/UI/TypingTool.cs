@@ -82,11 +82,15 @@ partial class WinHelper {
             var h=new WindowInteropHelper(typeBubble).EnsureHandle();
             SetClipStyle(h,-20,ClipStyle(h,-20)|0x20);
         }
-        var a=WorkArea();
-        typeBubble.Left=Limit(pet.Left+(pet.Width-typeBubble.Width)/2,a.Left,a.Right-typeBubble.Width);
-        typeBubble.Top=pet.Top>a.Top+32?pet.Top-30:pet.Top+pet.Height+4;
+        var pr=pet.PhysicalRect();
+        double ps=pet.WindowScale;
+        var wa=System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)(pr.Left+pr.Width/2),(int)(pr.Top+pr.Height/2))).WorkingArea;
+        int bw=(int)Math.Round(86*ps),bh=(int)Math.Round(26*ps);
+        int bx=(int)Limit(pr.Left+(pr.Width-bw)/2,wa.Left,wa.Right-bw);
+        int by=pr.Top>wa.Top+(int)Math.Round(32*ps)?(int)(pr.Top-Math.Round(30*ps)):(int)(pr.Bottom+Math.Round(4*ps));
         typeHint.Text=text;
         if(!typeBubble.IsVisible)typeBubble.Show();
+        typeBubble.SetPhysicalBounds(bx,by,bw,bh);
         if(!transient)return;
         await Task.Delay(1150);
         if(!quitting&&v==hintVersion)typeBubble.Hide();

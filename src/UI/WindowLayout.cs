@@ -1,69 +1,80 @@
 ﻿using System;
-
 using System.IO;
-using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
-
 using System.Windows.Media;
-using System.Windows.Media.Effects;
-using System.Windows.Threading;
 using Screen = System.Windows.Forms.Screen;
 using CursorPos = System.Windows.Forms.Cursor;
 using Path = System.IO.Path;
+using PxRect = System.Drawing.Rectangle;
+using PxPoint = System.Drawing.Point;
 
 partial class WinHelper {
+    PxPoint? chatPositionPx;
     void Save()
     {
         try{
             Directory.CreateDirectory(folder);
-            AtomicFile.WriteText(Path.Combine(folder,"position.txt"),String.Join(Environment.NewLine,new[]{Math.Round(pet.Left*D).ToString(),Math.Round(pet.Top*D).ToString(),size.ToString()}));
+            var r=pet.PhysicalRect();
+            AtomicFile.WriteText(Path.Combine(folder,"position.txt"),String.Join(Environment.NewLine,new[]{r.Left.ToString(),r.Top.ToString(),size.ToString()}));
         }catch(IOException){}catch(UnauthorizedAccessException){}
     }
     static double Limit(double x,double a,double b){return Math.Max(a,Math.Min(b,x));}
+    static int LimitInt(int x,int a,int b){return Math.Max(a,Math.Min(b,x));}
+    PxRect PhysicalWorkArea(){
+        var pr=pet.PhysicalRect();
+        return Screen.FromPoint(new PxPoint(pr.Left+pr.Width/2,pr.Top+pr.Height/2)).WorkingArea;
+    }
     Rect WorkArea()
     {
-        var p=new System.Drawing.Point((int)((pet.Left+pet.Width/2)*D),(int)((pet.Top+pet.Height/2)*D));
-        var r=Screen.FromPoint(p).WorkingArea;
-        return new Rect(r.X/D,r.Y/D,r.Width/D,r.Height/D);
+        var r=PhysicalWorkArea();
+        double s=pet.WindowScale;
+        return new Rect(r.X/s,r.Y/s,r.Width/s,r.Height/s);
     }
     void Clamp(){
-        var a=WorkArea();
-        pet.Left=Limit(pet.Left,a.Left,a.Right-pet.Width);pet.Top=Limit(pet.Top,a.Top,a.Bottom-pet.Height);
+        var pr=pet.PhysicalRect();
+        var a=Screen.FromPoint(new PxPoint(pr.Left+pr.Width/2,pr.Top+pr.Height/2)).WorkingArea;
+        double s=FloatWindow.ScaleAtPoint(new PxPoint(a.Left+a.Width/2,a.Top+a.Height/2));
+        int side=(int)Math.Round(DotBase*sizes[size]*s);
+        int x=LimitInt(pr.Left,a.Left,a.Right-side);
+        int y=LimitInt(pr.Top,a.Top,a.Bottom-side);
+        pet.SetPhysicalBounds(x,y,side,side);
     }
     void Place()
     {
-        var target=PanelBounds();
+        var target=PanelPhysicalBounds();
 #if FLOAT_TEST
-        target.Location=new Point(-11000,-11000);
+        target.Location=new PxPoint(-11000,-11000);
 #endif
-        panel.FitTo(target);
+        panel.SetPhysicalBounds(target.X,target.Y,target.Width,target.Height);
     }
-    Rect PanelBounds(){
+    PxRect PanelPhysicalBounds(){
         bool chat=!menu||subpage!=null||voicePageRoot!=null;
-        var a=WorkArea();
-        if(chat&&chatPosition.HasValue){
-            var pos=chatPosition.Value;
-            var area=Screen.FromPoint(new System.Drawing.Point((int)((pos.X+chatWidth/2)*D),(int)((pos.Y+chatHeight/2)*D))).WorkingArea;
-            a=new Rect(area.X/D,area.Y/D,area.Width/D,area.Height/D);
+        var pr=pet.PhysicalRect();
+        var a=Screen.FromPoint(new PxPoint(pr.Left+pr.Width/2,pr.Top+pr.Height/2)).WorkingArea;
+        double s=FloatWindow.ScaleAtPoint(new PxPoint(pr.Left+pr.Width/2,pr.Top+pr.Height/2));
+        if(chat&&chatPositionPx.HasValue){
+            var pos=chatPositionPx.Value;
+            s=FloatWindow.ScaleAtPoint(pos);
+            int estW=(int)Math.Round(chatWidth*s),estH=(int)Math.Round(chatHeight*s);
+            a=Screen.FromPoint(new PxPoint(pos.X+estW/2,pos.Y+estH/2)).WorkingArea;
+            s=FloatWindow.ScaleAtPoint(new PxPoint(a.Left+a.Width/2,a.Top+a.Height/2));
         }
-        double w=Math.Min(chat?chatWidth:294,a.Width),h=Math.Min(chat?chatHeight:258,a.Height);
-        double x=pet.Left+pet.Width*.5-w*.5,y=pet.Top-h+2;
-        if(chat&&chatPosition.HasValue){
-            x=chatPosition.Value.X;y=chatPosition.Value.Y;
+        int w=Math.Min((int)Math.Round((chat?chatWidth:294)*s),a.Width);
+        int h=Math.Min((int)Math.Round((chat?chatHeight:270)*s),a.Height);
+        int x=pr.Left+pr.Width/2-w/2;
+        int y=pr.Top-h+(int)Math.Round(2*s);
+        if(chat&&chatPositionPx.HasValue){
+            x=chatPositionPx.Value.X;y=chatPositionPx.Value.Y;
         }else if(y<a.Top){
-            y=pet.Top+pet.Height-2;
+            y=pr.Bottom-(int)Math.Round(2*s);
             if(y+h>a.Bottom){
-                y=pet.Top+pet.Height/2-h/2;
-                x=pet.Left+pet.Width+w<=a.Right?pet.Left+pet.Width:pet.Left-w;
+                y=pr.Top+pr.Height/2-h/2;
+                x=pr.Right+w<=a.Right?pr.Right:pr.Left-w;
             }
         }
-        return new Rect(Limit(x,a.Left,a.Right-w),Limit(y,a.Top,a.Bottom-h),w,h);
+        return new PxRect(LimitInt(x,a.Left,a.Right-w),LimitInt(y,a.Top,a.Bottom-h),w,h);
     }
     UIElement WithGrips(UIElement root)
     {
@@ -87,41 +98,46 @@ partial class WinHelper {
     void Grip(Border target,int x,int y,Cursor cursor)
     {
         target.Cursor=cursor;
-        Rect rect=new Rect();
-        System.Drawing.Point from=new System.Drawing.Point();
+        PxRect startRect=PxRect.Empty;
+        PxPoint from=PxPoint.Empty;
         target.MouseLeftButtonDown+=(o,e)=>{
             e.Handled=true;from=CursorPos.Position;
-            rect=new Rect(panel.Left,panel.Top,panel.Width,panel.Height);target.CaptureMouse();
+            startRect=panel.PhysicalRect();target.CaptureMouse();
         };
         target.MouseMove+=(o,e)=>{
             if(!target.IsMouseCaptured||Mouse.LeftButton!=MouseButtonState.Pressed)return;
             var p=CursorPos.Position;
-            LayoutChat(rect,x,y,(p.X-from.X)/D,(p.Y-from.Y)/D);
+            LayoutChatPhysical(startRect,x,y,p.X-from.X,p.Y-from.Y);
         };
         target.MouseLeftButtonUp+=(o,e)=>{
             if(!target.IsMouseCaptured)return;
             e.Handled=true;target.ReleaseMouseCapture();
-            if(!chatPosition.HasValue)return;
+            if(!chatPositionPx.HasValue)return;
             Place();Refresh();
             try{
                 Directory.CreateDirectory(folder);
+                var r=panel.PhysicalRect();
                 AtomicFile.WriteText(Path.Combine(folder,"chat-size.txt"),String.Join(Environment.NewLine,new[]{Math.Round(chatWidth).ToString(),
-                    Math.Round(chatHeight).ToString(),Math.Round(panel.Left*D).ToString(),Math.Round(panel.Top*D).ToString()}));
+                    Math.Round(chatHeight).ToString(),r.Left.ToString(),r.Top.ToString()}));
             }catch(IOException){}catch(UnauthorizedAccessException){}
         };
     }
-    void LayoutChat(Rect r,int x,int y,double dx,double dy)
+    void LayoutChatPhysical(PxRect r,int x,int y,int dx,int dy)
     {
-        var bounds=Screen.FromPoint(new System.Drawing.Point((int)((r.X+r.Width/2)*D),(int)((r.Y+r.Height/2)*D))).WorkingArea;
-        double left=r.Left,top=r.Top,right=r.Right,bottom=r.Bottom;
+        var center=new PxPoint(r.Left+r.Width/2+(x==0?dx:0),r.Top+r.Height/2+(y==0?dy:0));
+        var bounds=Screen.FromPoint(center).WorkingArea;
+        double s=FloatWindow.ScaleAtPoint(center);
+        int minW=(int)Math.Round(260*s),minH=(int)Math.Round(200*s);
+        int left=r.Left,top=r.Top,right=r.Right,bottom=r.Bottom;
         if(x==0&&y==0){left+=dx;right+=dx;top+=dy;bottom+=dy;}
-        if(x<0)left=Limit(left+dx,bounds.Left/D,right-260);
-        if(x>0)right=Limit(right+dx,left+260,bounds.Right/D);
-        if(y<0)top=Limit(top+dy,bounds.Top/D,bottom-200);
-        if(y>0)bottom=Limit(bottom+dy,top+200,bounds.Bottom/D);
-        chatPosition=new Point(left,top);
-        panel.Left=left;panel.Top=top;
-        panel.Width=chatWidth=right-left;panel.Height=chatHeight=bottom-top;
+        if(x<0)left=LimitInt(left+dx,bounds.Left,right-minW);
+        if(x>0)right=LimitInt(right+dx,left+minW,bounds.Right);
+        if(y<0)top=LimitInt(top+dy,bounds.Top,bottom-minH);
+        if(y>0)bottom=LimitInt(bottom+dy,top+minH,bounds.Bottom);
+        chatPositionPx=new PxPoint(left,top);
+        panel.SetPhysicalBounds(left,top,right-left,bottom-top);
+        double ns=panel.WindowScale;
+        chatWidth=(right-left)/ns;chatHeight=(bottom-top)/ns;
         Refresh();
     }
 }

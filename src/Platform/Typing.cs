@@ -56,11 +56,10 @@ sealed class KeyHook
         lock (gate) {
             active = true;
             if (thread != 0) return true;
-            bool ok = false;
-            var ready = new ManualResetEvent(false);
-            var t = new Thread(() => Run(ready, ref ok)) { IsBackground = true, Name = "WinHelperKeys" };
+            var ready = new System.Threading.Tasks.TaskCompletionSource<bool>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+            var t = new Thread(() => Run(ready)) { IsBackground = true, Name = "WinHelperKeys" };
             t.Start();
-            ready.WaitOne(3000);
+            bool ok = ready.Task.Wait(3000) && ready.Task.Result;
             if (!ok) active = false;
             return ok;
         }
@@ -73,15 +72,19 @@ sealed class KeyHook
         lock (gate) { if (thread != 0) PostThreadMessage(thread, Check, IntPtr.Zero, IntPtr.Zero); }
     }
 
-    void Run(ManualResetEvent ready, ref bool ok)
+    void Run(System.Threading.Tasks.TaskCompletionSource<bool> ready)
     {
         var module = GetModuleHandle(null);
         keyHook = SetWindowsHookEx(13, keyProc, module, 0);
         mouseHook = SetWindowsHookEx(14, mouseProc, module, 0);
-        ok = keyHook != IntPtr.Zero && mouseHook != IntPtr.Zero;
-        if (ok) thread = GetCurrentThreadId();
-        ready.Set();
-        if (ok) {
+        bool ok = keyHook != IntPtr.Zero && mouseHook != IntPtr.Zero;
+        bool shouldRun = false;
+        lock (gate) {
+            if (ok && active) { thread = GetCurrentThreadId(); shouldRun = true; }
+            else ok = false;
+        }
+        ready.TrySetResult(ok);
+        if (shouldRun) {
             Msg m;
             while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {
                 if (m.message != Check) continue;
@@ -187,9 +190,42 @@ partial class WinHelper
     readonly TextBlock measure = Label("", 14);
     readonly DispatcherTimer blink = new DispatcherTimer();
     Rectangle cursor;
-    bool typing, shiftDown, ctrlDown, capsOn;
+    bool typing, shiftDown, ctrlDown, capsOn, standardInput;
     int anchor, caret;
     IntPtr typingForeground;
+    string InputModeFile { get { return System.IO.Path.Combine(folder, "input-mode.txt"); } }
+    void LoadInputMode()
+    {
+        try {
+            if (System.IO.File.Exists(InputModeFile))
+                standardInput = System.IO.File.ReadAllText(InputModeFile).Trim() == "standard";
+        } catch { standardInput = false; }
+    }
+    bool SaveInputMode(bool standard)
+    {
+        try {
+            System.IO.Directory.CreateDirectory(folder);
+            AtomicFile.WriteText(InputModeFile, standard ? "standard" : "hook");
+            ApplyInputMode(standard);
+            return true;
+        } catch { return false; }
+    }
+    void ApplyInputMode(bool standard)
+    {
+        StopTyping();
+        standardInput = standard;
+        box.Focusable = standard;
+        box.IsTabStop = standard;
+        box.CaretBrush = standard ? ChatInk : Brushes.Transparent;
+        panel.ApplyActivationMode(standard && !menu);
+        if (language != null) language.Visibility = standard ? Visibility.Collapsed : Visibility.Visible;
+        if (standard) {
+            CancelPinyin();
+            keys.Stop();
+            blink.Stop();
+            if (cursor != null) cursor.Visibility = Visibility.Hidden;
+        }
+    }
 
     void BuildInput()
     {
@@ -197,12 +233,43 @@ partial class WinHelper
         box.AcceptsReturn = true; box.TextWrapping = TextWrapping.Wrap; box.MaxLength = 65536;
         box.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden; box.BorderThickness = new Thickness(0);
         box.VerticalContentAlignment = VerticalAlignment.Center; box.FocusVisualStyle = null;
-        // The pet never takes the keyboard focus: the hook feeds this box instead.
-        box.Focusable = false; box.IsTabStop = false; box.ContextMenu = null;
+        // Default: pet never takes keyboard focus (hook feeds box); standardInput enables native TSF/IME focus.
+        box.Focusable = standardInput; box.IsTabStop = standardInput; box.ContextMenu = null;
         box.IsInactiveSelectionHighlightEnabled = true; box.SelectionBrush = ColorOf("#A8A8A8");
         box.TextChanged += delegate {
             anchor = Math.Min(anchor, box.Text.Length); caret = Math.Min(caret, box.Text.Length);
             Refresh();
+        };
+        box.GotKeyboardFocus += delegate {
+            if (!standardInput) return;
+            if (placeholder != null) placeholder.Visibility = Visibility.Collapsed;
+            if (composer != null) composer.BorderBrush = activeRim;
+        };
+        box.LostKeyboardFocus += delegate {
+            if (!standardInput) return;
+            if (placeholder != null && box.Text.Length == 0) placeholder.Visibility = Visibility.Visible;
+            if (composer != null) composer.BorderBrush = rim;
+        };
+        box.PreviewKeyDown += (o, e) => {
+            if (!standardInput) return;
+            if (e.Key == Key.ImeProcessed) return;
+            if (e.Key == Key.Enter) {
+                var mods = Keyboard.Modifiers;
+                if ((mods & (ModifierKeys.Shift | ModifierKeys.Control)) == 0) {
+                    e.Handled = true;
+                    Submit();
+                }
+            } else if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) != 0) {
+                try {
+                    var data = Clipboard.GetDataObject();
+                    if (data != null && (data.GetDataPresent(DataFormats.Bitmap) || data.GetDataPresent("PNG") || data.GetDataPresent(DataFormats.FileDrop))) {
+                        e.Handled = true;
+                        PasteHere();
+                    }
+                } catch {}
+            } else if (e.Key == Key.Escape) {
+                if (!clipArea.IsEmpty) { e.Handled = true; ClearClip(); }
+            }
         };
         measure.FontFamily = new FontFamily("Microsoft YaHei UI");
         cursor = new Rectangle { Width = 1.6, Fill = ColorOf(Ink), IsHitTestVisible = false, Visibility = Visibility.Hidden };
@@ -210,7 +277,7 @@ partial class WinHelper
         layer.Children.Add(cursor);
         inputHost.Children.Add(box); inputHost.Children.Add(layer);
         blink.Interval = TimeSpan.FromMilliseconds(530);
-        blink.Tick += delegate { if (typing) cursor.Visibility = cursor.Visibility == Visibility.Visible ? Visibility.Hidden : Visibility.Visible; };
+        blink.Tick += delegate { if (typing && !standardInput) cursor.Visibility = cursor.Visibility == Visibility.Visible ? Visibility.Hidden : Visibility.Visible; };
         keys.GlobalChord=vk=>{
             int index=Array.IndexOf(chords,((GetAsyncKeyState(0x10)<0?6:2)<<8)|vk);
             return index>=0&&Bound(ShortcutIds[index]);
@@ -229,6 +296,11 @@ partial class WinHelper
             BorderThickness = new Thickness(1.5), BorderBrush = Brushes.Transparent, Padding = new Thickness(10.5, 3.5, 10.5, 3.5),
             Child = inputHost, Cursor = Cursors.IBeam };
         f.PreviewMouseLeftButtonDown += (o, e) => {
+            if (standardInput) {
+                panel.ApplyActivationMode(true);
+                box.Focus();
+                return;
+            }
             e.Handled = true;
             StartTyping();
             if (!typing) return;
@@ -240,23 +312,30 @@ partial class WinHelper
             Sync();
         };
         f.PreviewMouseMove += (o, e) => {
-            if (!f.IsMouseCaptured || !typing) return;
+            if (standardInput || !f.IsMouseCaptured || !typing) return;
             caret = CharAt(box, e.GetPosition(box)); Sync();
         };
-        f.PreviewMouseLeftButtonUp += (o, e) => { e.Handled = true; if (f.IsMouseCaptured) f.ReleaseMouseCapture(); };
-        f.PreviewMouseRightButtonUp += (o, e) => { e.Handled = true; StartTyping(); if (typing) PasteHere(); };
+        f.PreviewMouseLeftButtonUp += (o, e) => { if (standardInput) return; e.Handled = true; if (f.IsMouseCaptured) f.ReleaseMouseCapture(); };
+        f.PreviewMouseRightButtonUp += (o, e) => { e.Handled = true; if (!standardInput) StartTyping(); if (standardInput || typing) PasteHere(); };
         return f;
     }
 
     void StartTyping()
     {
         if (menu || field == null || !panel.IsVisible) return;
-        if(typeJob!=null)typeJob.Cancel();
+        if (typeJob != null) typeJob.Cancel();
+        if (standardInput) {
+            panel.ApplyActivationMode(true);
+            panel.Activate();
+            box.Focus();
+            box.CaretIndex = box.Text.Length;
+            return;
+        }
         if (!typing) {
             shiftDown = GetAsyncKeyState(0x10) < 0; ctrlDown = GetAsyncKeyState(0x11) < 0;
             capsOn = (GetKeyState(0x14) & 1) != 0;
 #if !FLOAT_TEST
-            if (!keys.Start()) { Notice("没能接管键盘，请重启浮点再试。"); return; }
+            if (!keys.Start()) { Notice("钩子接管失败，可在托盘或设置中切换标准输入模式。"); return; }
 #endif
             shiftKeys.Clear();shiftTap=false;
             languageHeld=false;typingLimit.Reset();typing = true;if(placeholder!=null)placeholder.Visibility=Visibility.Collapsed; typingForeground = GetForegroundWindow();
@@ -268,6 +347,7 @@ partial class WinHelper
 
     void StopTyping()
     {
+        if (standardInput) return;
         if (!typing) return;
         shiftKeys.Clear();shiftTap=false;
         CancelPinyin();
@@ -278,7 +358,7 @@ partial class WinHelper
     }
 
     // Leaving the pet: another window came to the front, or the user clicked outside it.
-    void WatchFocus() { if (typing && GetForegroundWindow() != typingForeground) StopTyping(); }
+    void WatchFocus() { if (!standardInput && typing && GetForegroundWindow() != typingForeground) StopTyping(); }
     void ClickedAt(int x, int y)
     {
         shiftTap=false;

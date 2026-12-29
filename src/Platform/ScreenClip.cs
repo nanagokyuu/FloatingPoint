@@ -84,19 +84,22 @@ partial class WinHelper {
             gripWindow.Content=gripLayer;
             for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)gripLayer.Children.Add(CreateClipGrip(x,y));
         }
+        double s=FloatWindow.ScaleAtPoint(new Pixel(clipArea.Left+clipArea.Width/2,clipArea.Top+clipArea.Height/2));
         const double pad=24;
-        double w=clipArea.Width/D,h=clipArea.Height/D;
+        int padPx=(int)Math.Round(pad*s);
         var bounds=Forms.SystemInformation.VirtualScreen;
-        gripWindow.Left=clipArea.Left/D-pad;gripWindow.Top=clipArea.Top/D-pad;
-        gripWindow.Width=w+2*pad;gripWindow.Height=h+2*pad;
+        gripWindow.SetPhysicalBounds(clipArea.Left-padPx,clipArea.Top-padPx,clipArea.Width+2*padPx,clipArea.Height+2*padPx);
+        double ws=gripWindow.WindowScale;
+        double w=clipArea.Width/ws,h=clipArea.Height/ws;
+        double padDip=padPx/ws;
         for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
             var g=(Border)gripLayer.Children[(y+1)*3+x+1];
             bool move=x==0&&y==0;
             bool omit=!move&&((x==0&&w<34)||(y==0&&h<34));
             g.Visibility=omit&&activeGrip!=g?Visibility.Hidden:Visibility.Visible;
-            double px=pad+(x+1)*w/2,py=pad+(y+1)*h/2;
+            double px=padDip+(x+1)*w/2,py=padDip+(y+1)*h/2;
             if(move){
-                py=clipArea.Top-bounds.Top>=21*D?pad-12:clipArea.Bottom+21*D<=bounds.Bottom?pad+h+12:pad+16;
+                py=clipArea.Top-bounds.Top>=21*ws?padDip-12:clipArea.Bottom+21*ws<=bounds.Bottom?padDip+h+12:padDip+16;
             }
             Canvas.SetLeft(g,px-g.Width/2);Canvas.SetTop(g,py-g.Height/2);
         }
@@ -168,11 +171,13 @@ partial class WinHelper {
             clipClose.Content=buttons;
         }
         var bounds=Forms.Screen.FromPoint(new Pixel(clipArea.Right-1,clipArea.Top)).Bounds;
-        var pos=ClosePosition(clipArea,bounds,(int)Math.Ceiling(58*D),(int)Math.Ceiling(26*D));
-        clipClose.Left=pos.X/D;clipClose.Top=pos.Y/D;
+        double cs=FloatWindow.ScaleAtPoint(new Pixel(clipArea.Right-1,clipArea.Top));
+        int cw=(int)Math.Ceiling(58*cs),ch=(int)Math.Ceiling(26*cs);
+        var pos=ClosePosition(clipArea,bounds,cw,ch);
 #if FLOAT_TEST
-        clipClose.Left=clipClose.Top=-11000;
+        pos=new Pixel(-11000,-11000);
 #endif
+        clipClose.SetPhysicalBounds(pos.X,pos.Y,cw,ch);
         if(!clipClose.IsVisible)clipClose.Show();
         clipClose.Raise();
     }
@@ -220,14 +225,14 @@ partial class WinHelper {
         if(r.Width<2||r.Height<2){if(outline!=null)outline.Hide();return;}
         if(outline==null){
             outline=new FloatWindow("浮点 · 选区",8,8);
-            outlineVisual=new OutlineVisual{IsHitTestVisible=false,Unit=1/D};
+            outlineVisual=new OutlineVisual{IsHitTestVisible=false,Unit=1};
             outline.Content=outlineVisual;outline.IsHitTestVisible=false;
             var handle=new WindowInteropHelper(outline).EnsureHandle();
             SetClipStyle(handle,-20,ClipStyle(handle,-20)|0x20);
         }
         outlineVisual.Preview=preview;
-        outline.Left=(r.X-3)/D;outline.Top=(r.Y-3)/D;
-        outline.Width=(r.Width+6)/D;outline.Height=(r.Height+6)/D;
+        outline.SetPhysicalBounds(r.X-3,r.Y-3,r.Width+6,r.Height+6);
+        outlineVisual.Unit=1/outline.WindowScale;
         if(!outline.IsVisible)outline.Show();
         outlineVisual.InvalidateVisual();
     }
@@ -261,8 +266,13 @@ partial class WinHelper {
         HideClipClose();CloseCapacity();StopTyping();
         if(outline!=null)outline.Hide();
         var r=Forms.SystemInformation.VirtualScreen;
-        var w=new FloatWindow("浮点 · 手动框选",Math.Ceiling(r.Width/D),Math.Ceiling(r.Height/D)){
-            Left=r.Left/D,Top=r.Top/D,Cursor=Cursors.Cross,ForceCursor=true};
+        var w=new FloatWindow("浮点 · 手动框选",100,100){
+            Cursor=Cursors.Cross,ForceCursor=true};
+#if FLOAT_TEST
+        w.SetPhysicalBounds(-11000,-11000,60,60);
+#else
+        w.SetPhysicalBounds(r.Left,r.Top,r.Width,r.Height);
+#endif
         escapeOn=petHandle!=IntPtr.Zero&&RegisterHotKey(petHandle,ClipEscape,0x4000,0x1B);
         picker=w;
         var screen=Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
@@ -272,8 +282,9 @@ partial class WinHelper {
         var prompt=new Border{Background=ColorOf("#CF292929"),Padding=new Thickness(12,6,12,6),CornerRadius=new CornerRadius(8),
             Child=new TextBlock{Text="拖动框选   ·   Esc 取消",Foreground=Brushes.White,FontSize=12},IsHitTestVisible=false};
         prompt.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
-        Canvas.SetLeft(prompt,(screen.Left-r.Left+screen.Width/2)/D-prompt.DesiredSize.Width/2);
-        Canvas.SetTop(prompt,(screen.Top-r.Top)/D+18);
+        double ws=w.WindowScale;
+        Canvas.SetLeft(prompt,(screen.Left-r.Left+screen.Width/2)/ws-prompt.DesiredSize.Width/2);
+        Canvas.SetTop(prompt,(screen.Top-r.Top)/ws+18);
         layer.Children.Add(prompt);w.Content=layer;
         w.PreviewKeyDown+=(o,e)=>{if(e.Key==Key.Escape){e.Handled=true;EndPicker();}};
         w.PreviewMouseRightButtonDown+=(o,e)=>{e.Handled=true;EndPicker();};

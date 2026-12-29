@@ -70,6 +70,7 @@ partial class WinHelper {
         language.Margin=new Thickness(0,5,5,0);
         language.VerticalAlignment=VerticalAlignment.Top;
         language.HorizontalAlignment=HorizontalAlignment.Right;
+        language.Visibility=standardInput?Visibility.Collapsed:Visibility.Visible;
         UpdateLanguage();return language;
     }
     void ToggleLanguage(){

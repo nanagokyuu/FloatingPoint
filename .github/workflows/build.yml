@@ -1,0 +1,40 @@
+name: Build and Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check CSS bundle size
+        shell: pwsh
+        run: |
+          $len = (Get-Item src/web/dist/app.css).Length
+          Write-Host "app.css size: $len bytes"
+          if ($len -ge 460800) { throw "app.css exceeds 450 KB limit: $len" }
+
+      - name: Build, test, and package
+        shell: pwsh
+        run: |
+          ./Package.ps1
+          $exe = (Get-Item src/浮点.exe).Length
+          $setup = (Get-Item dist/FloatingPoint-Setup.exe).Length
+          $zip = (Get-Item dist/FloatingPoint-win-x64.zip).Length
+          Write-Host ("浮点.exe: {0:N2} MB | Setup: {1:N2} MB | ZIP: {2:N2} MB" -f ($exe/1MB), ($setup/1MB), ($zip/1MB))
+          if ($exe -ge 5242880) { throw "浮点.exe exceeds 5 MB" }
+          if ($setup -ge 8388608 -or $zip -ge 8388608) { throw "Package exceeds 8 MB" }
+
+      - name: Upload dist artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FloatingPoint-win-x64
+          path: |
+            dist/FloatingPoint-Setup.exe
+            dist/FloatingPoint-win-x64.zip
+            dist/SHA256SUMS.txt

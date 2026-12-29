@@ -5,7 +5,7 @@ try {
 Set-Location -LiteralPath $PSScriptRoot
 $fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $libs = @("WindowsBase","PresentationCore","PresentationFramework") | ForEach-Object { "/r:$fx\WPF\$_.dll" }
-$flags = @('/nologo','/optimize+','/codepage:65001','/platform:x64','/r:System.Xaml.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:System.Net.Http.dll','/r:System.Drawing.dll') + $libs
+$flags = @('/nologo','/optimize+','/codepage:65001','/platform:x64','/r:System.Xaml.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:System.Net.Http.dll','/r:System.Drawing.dll','/r:System.Xml.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll','/r:Microsoft.CSharp.dll') + $libs
 $flags += @('/resource:reference/LOCAL.md,LOCAL.md','/resource:reference/CLOUD.md,CLOUD.md','/resource:lib\Notices.txt,Notices.txt','/r:System.Numerics.dll',"/r:$fx\netstandard.dll",'/resource:extract.py,extract.py')
 foreach($file in Get-ChildItem -LiteralPath lib -Filter *.dll){
     $flags += @("/r:$($file.FullName)","/resource:$($file.FullName),lib.$($file.Name)")

@@ -1,43 +1,22 @@
 ﻿using System;
 using System.IO;
 using System.Text;
-using System.Windows.Forms;
-using System.Drawing;
-using System.Drawing.Imaging;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Security.Cryptography;
 using System.Web.Script.Serialization;
 using System.Threading;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Drawing = System.Drawing;
+using DrawingImaging = System.Drawing.Imaging;
 
 static partial class Connection {
     static string FileName {get{return Path.Combine(Endpoint.Root,"connection.bin");}}
     static readonly JavaScriptSerializer json=new JavaScriptSerializer();
-    internal static string Reference(bool local){
-        using(var stream=typeof(Connection).Assembly.GetManifestResourceStream(local?"LOCAL.md":"CLOUD.md"))
-        using(var reader=new StreamReader(stream,Encoding.UTF8))return reader.ReadToEnd().Replace("\r\n","\n").Replace("\n","\r\n");
-    }
-    static void ReferenceButtons(Form f,int x,int y,int width,int height){
-        foreach(bool local in new[]{true,false}){
-            string title=local?"复制本地参考":"复制云端参考";
-            int w=(width-10)/2;
-            var button=new Button{Name=local?"copyLocal":"copyCloud",Text=title,
-                Left=x+(local?0:w+10),Top=y,Width=w,Height=height,FlatStyle=FlatStyle.Flat,
-                BackColor=Color.FromArgb(242,244,247),ForeColor=Color.FromArgb(36,42,54),Font=new Font(f.Font,FontStyle.Bold)};
-            button.FlatAppearance.BorderColor=Color.FromArgb(195,201,209);
-            button.AccessibleDescription=title+"给 Agent，不含密钥";
-            var reset=new System.Windows.Forms.Timer{Interval=2000};
-            reset.Tick+=delegate{reset.Stop();button.Text=title;};
-            button.Disposed+=delegate{reset.Dispose();};
-            button.Click+=delegate{
-                reset.Stop();
-                try{Clipboard.SetText(Reference(local));button.Text=local?"本地已复制":"云端已复制";}
-                catch(System.Runtime.InteropServices.ExternalException){button.Text="请重试";}
-                reset.Start();
-            };
-            f.Controls.Add(button);
-        }
-    }
+
     internal static string LoadDefault(){
         if(!File.Exists(FileName))return "";
         try{Endpoint.Active=LoadSaved();return ActiveId;}
@@ -57,166 +36,345 @@ static partial class Connection {
         return false;
     }
     internal static async Task<string[]> Probe(string name,CancellationToken token){
-        try{return await new Endpoint{Protocol=name,Url=Endpoint.Defaults[name]}.ListModels(token);}
-        catch{return new string[0];}
+        try{
+            string url=Endpoint.Defaults.ContainsKey(name)?Endpoint.Defaults[name]:"";
+            return await new Endpoint{Protocol=Endpoint.CanonicalProtocol(name),Url=url}.ListModels(token);
+        }catch{return new string[0];}
     }
     static void CheckKey(Endpoint old,Endpoint e){
         if(old!=null&&!String.IsNullOrEmpty(e.Key)&&old.Key==e.Key&&
            old.BaseAddress().GetLeftPart(UriPartial.Authority)!=e.BaseAddress().GetLeftPart(UriPartial.Authority))
-            throw new ApplicationException("切换服务请先更换密钥");
+            throw new ApplicationException("切换服务地址请先更换密钥或清空密钥。");
     }
     internal static async Task<bool> TestVision(Endpoint e,CancellationToken token){
         string digits=new Random().Next(100000,1000000).ToString();
         string data;
-        using(var image=new Bitmap(640,200))
-        using(var g=Graphics.FromImage(image))
-        using(var font=new Font("Arial",112,FontStyle.Bold,GraphicsUnit.Pixel))
+        using(var image=new Drawing.Bitmap(640,200))
+        using(var g=Drawing.Graphics.FromImage(image))
+        using(var font=new Drawing.Font("Arial",112,Drawing.FontStyle.Bold,Drawing.GraphicsUnit.Pixel))
         using(var ms=new MemoryStream()){
-            g.Clear(Color.White);
-            g.DrawString(digits,font,Brushes.Black,82,32);
-            image.Save(ms,ImageFormat.Png);
+            g.Clear(Drawing.Color.White);
+            g.DrawString(digits,font,Drawing.Brushes.Black,82,32);
+            image.Save(ms,DrawingImaging.ImageFormat.Png);
             ms.Position=0;data=new Picture(Picture.Read(ms)).Data;
         }
         var question=DialogueBuffer.User("Read the number in this image. Return only the digits.",new List<string>{data});
         var answer=await e.Send("Read the attached image.",new List<object>{question},16,"off",delegate{},token);
         return System.Text.RegularExpressions.Regex.IsMatch(answer,@"(?<!\d)"+digits+@"(?!\d)");
     }
-    public static bool Edit(bool additional=false,Endpoint editing=null){
-        using(var f=new Form{Text="浮点   /   模型连接",Font=new Font("Microsoft YaHei UI",15,GraphicsUnit.Pixel),BackColor=Color.White,
-            StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,TopMost=true}){
-            f.ClientSize=new Size(812,542);
-            f.HandleCreated+=delegate{Privacy.Hide(f.Handle);};
-            var old=additional?null:editing??Endpoint.Active;
-            var title=new Label{Text=old==null?"连接你的模型":"编辑供应商",Font=new Font(f.Font.FontFamily,23,FontStyle.Bold,GraphicsUnit.Pixel),AutoSize=true,Left=24,Top=20};
-            f.Controls.Add(title);
-            var proto=new ComboBox{Name="protocol",DropDownStyle=ComboBoxStyle.DropDownList};
-            foreach(var name in Endpoint.Defaults.Keys)proto.Items.Add(name);
-            var url=new TextBox();var key=new TextBox{UseSystemPasswordChar=true};var model=new ComboBox{Name="model",DropDownStyle=ComboBoxStyle.DropDown};
-            var fields=new Control[]{proto,url,key,model};
-            var names=new[]{"服务商 / 协议","API URL","API Key","首选模型"};
-            for(int i=0;i<4;i++){
-                f.Controls.Add(new Label{Text=names[i],AutoSize=true,Left=26,Top=70+i*64});
-                fields[i].SetBounds(28,94+i*64,398,30);f.Controls.Add(fields[i]);
-            }
-            var scan=new Button{Name="scan",Text="获取模型",Left=320,Top=284,Width=106,Height=32};
-            model.Width=284;f.Controls.Add(scan);
-            var tip=new Label{Left=111,Top=262,Width=316,Height=22,ForeColor=Color.DimGray,TextAlign=ContentAlignment.MiddleRight};
-            f.Controls.Add(tip);
-            var chooser=new ModelPicker(model);
-            f.Controls.Add(chooser);
-            f.AutoScroll=true;
-            f.AutoScrollMinSize=new Size(802,528);
-            var work=Screen.FromPoint(Cursor.Position).WorkingArea;
-            f.Size=new Size(Math.Min(f.Width,work.Width-12),Math.Min(f.Height,work.Height-12));
-            int revision=0;
-            bool applying=false;
-            Action<string[]> fill=ids=>{
-                string previous=model.Text;
-                model.Items.Clear();model.Items.AddRange(ids);
-                model.Text=previous.Length==0&&ids.Length>0?ids[0]:previous;
-                chooser.Fill(ids);
-                tip.Text=ids.Length==0?"暂无模型，可手填":ids.Length+" 个模型";
-            };
-            Func<Endpoint> current=()=>new Endpoint{Protocol=proto.Text,Url=url.Text.Trim(),Key=key.Text.Trim(),Model=model.Text.Trim()};
-            Action<bool> detect=async first=>{
-                int ticket=++revision;
-                scan.Enabled=false;tip.Text="检测中…";
-                try{
-                    using(var timeout=new CancellationTokenSource(first?3500:12000)){
-                        if(first){
-                            var both=await Task.WhenAll(Probe("Ollama",timeout.Token),Probe("LM Studio",timeout.Token));
-                            if(f.IsDisposed||ticket!=revision)return;
-                            if(both[0].Length==0&&both[1].Length>0){
-                                if(model.Text.Length>0)return;
-                                applying=true;proto.SelectedItem="LM Studio";applying=false;
-                                fill(both[1]);
-                            }else{
-                                fill(both[0]);
-                                tip.Text=both[0].Length==0?"未发现本机模型，可选云端":
-                                    "Ollama "+both[0].Length+(both[1].Length>0?"   ·   LM Studio "+both[1].Length:" 个模型");
-                            }
-                        }else{
-                            var e=current();CheckKey(old,e);
-                            if(e.Protocol=="Ollama")await OllamaRuntime.Ensure(e.BaseAddress(),timeout.Token);
-                            var ids=await e.ListModels(timeout.Token);
-                            if(!f.IsDisposed&&ticket==revision)fill(ids);
-                        }
-                    }
-                }catch(Exception ex){
-                    if(!f.IsDisposed&&ticket==revision)tip.Text=ex is ApplicationException?ex.Message:"请检查服务或手填模型";
-                }finally{if(!f.IsDisposed&&ticket==revision)scan.Enabled=true;}
-            };
-            scan.Click+=delegate{detect(false);};
-            url.Leave+=delegate{
-                Uri address;
-                if(Uri.TryCreate(url.Text,UriKind.Absolute,out address)&&address.IsLoopback&&address.Port==11434&&proto.Text!="Ollama")
-                    tip.Text="本机 Ollama 请选原生协议和 /api";
-            };
-            EventHandler changed=delegate{
-                if(applying)return;
-                revision++;scan.Enabled=true;tip.Text="";model.Items.Clear();chooser.ClearDiscovered();
-            };
-            url.TextChanged+=changed;key.TextChanged+=changed;
-            proto.SelectedIndexChanged+=delegate{
-                if(!applying)revision++;
-                url.Text=Endpoint.Defaults[proto.Text];
-                key.Clear();model.Text="";model.Items.Clear();chooser.Reset();tip.Text="";scan.Enabled=true;
-                if(!applying&&f.Visible&&(proto.Text=="Ollama"||proto.Text=="LM Studio"))detect(false);
-            };
-            proto.SelectedItem=old==null?"Ollama":old.Protocol;
-            if(old!=null){url.Text=old.Url;key.Text=old.Key;model.Text=old.Preferred??old.Model;chooser.Restore(old);}
-            f.Shown+=delegate{
-                if(old==null)detect(true);
-                else if((proto.Text=="Ollama"||proto.Text=="LM Studio")&&old.BaseAddress().IsLoopback)detect(false);
-            };
-            var info=new Label{Text="只测试首选模型。云端请求可能计费。",Left=25,Top=337,Width=404,Height=46,ForeColor=Color.DimGray};
-            var go=new Button{Text="测试并保存",Left=163,Top=395,Width=263,Height=42,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(36,42,54),ForeColor=Color.White};
-            var vision=new Button{Text="测试识图",Left=28,Top=395,Width=125,Height=42};
-            foreach(var b in new[]{scan,vision}){
-                b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderColor=Color.FromArgb(194,199,206);
-            }
-            f.Controls.AddRange(new Control[]{info,vision,go});
-            ReferenceButtons(f,28,452,398,44);
-            f.Controls.Add(new Label{Text="可直接发给 Agent · 不含密钥",Left=28,Top=501,Width=398,Height=25,ForeColor=Color.DimGray,TextAlign=ContentAlignment.MiddleCenter});
-            foreach(var c in fields)c.TextChanged+=delegate{info.Text="只测试首选模型。云端请求可能计费。";};
-            var stop=new CancellationTokenSource();
-            f.FormClosing+=delegate{stop.Cancel();};
-            EventHandler test=async (sender,args)=>{
-                bool picture=sender==vision;
-                var e=current();
-                try{
-                    CheckKey(old,e);
-                    revision++;scan.Enabled=false;tip.Text="";
-                    foreach(var c in fields)c.Enabled=false;
-                    chooser.Enabled=vision.Enabled=go.Enabled=false;info.Text=picture?"正在测试识图…":"连接中…";
-                    using(var cts=CancellationTokenSource.CreateLinkedTokenSource(stop.Token)){
-                        cts.CancelAfter(TimeSpan.FromSeconds(60));
-                        if(picture){
-                            var ok=await TestVision(e,cts.Token);
-                            if(!stop.IsCancellationRequested)info.Text=ok?"识图通过 · 正确读出随机数字":"未读对测试图，请检查模型是否支持图片，或重试。";
-                            return;
-                        }
-                        await e.Send("Reply OK.",new List<object>{new{role="user",content="ping"}},16,"off",delegate{},cts.Token);
-                    }
-                    if(stop.IsCancellationRequested)return;
-                    e.Models=chooser.Selected(e.Model);
-                    e.Label=chooser.ProviderName;
-                    StoreProfile(e,old);
 
-                    f.DialogResult=DialogResult.OK;
-                }catch(Exception ex){
-                    if(stop.IsCancellationRequested)return;
-                    info.Text=ex is ApplicationException?ex.Message:"连接或保存失败，请检查网络和配置。";
-                }finally{
-                    if(!stop.IsCancellationRequested){
-                        foreach(var c in fields)c.Enabled=true;
-                        chooser.Enabled=vision.Enabled=go.Enabled=scan.Enabled=true;
+    static Button DialogButton(string text,bool primary=false){
+        return new Button{
+            Content=text,Padding=new Thickness(12,7,12,7),Cursor=Cursors.Hand,FontSize=13,
+            Background=primary?new SolidColorBrush(Color.FromRgb(36,42,54)):Brushes.White,
+            Foreground=primary?Brushes.White:new SolidColorBrush(Color.FromRgb(36,42,54)),
+            BorderBrush=new SolidColorBrush(Color.FromRgb(196,202,210)),
+            BorderThickness=new Thickness(primary?0:1)
+        };
+    }
+
+    // Adaptive Per-Monitor DPI-aware WPF dialog replacing legacy fixed-pixel WinForms form.
+    public static bool Edit(bool additional=false,Endpoint editing=null){
+        var old=additional?null:editing??Endpoint.Active;
+        var win=new Window{
+            Title=old==null?"浮点 · 添加模型供应商":"浮点 · 编辑供应商",
+            Width=820,Height=620,MinWidth=680,MinHeight=500,
+            WindowStartupLocation=WindowStartupLocation.CenterScreen,
+            Background=Brushes.White,FontFamily=new FontFamily("Microsoft YaHei UI"),FontSize=13,
+            Topmost=true,ResizeMode=ResizeMode.CanResize
+        };
+        Privacy.Protect(win);
+
+        var root=new Grid{Margin=new Thickness(18)};
+        root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1.15,GridUnitType.Star)});
+        root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(14)});
+        root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1.0,GridUnitType.Star)});
+
+        var leftScroll=new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        var left=new StackPanel();
+        leftScroll.Content=left;
+        Grid.SetColumn(leftScroll,0);root.Children.Add(leftScroll);
+
+        left.Children.Add(new TextBlock{Text=old==null?"连接本地或云端模型":"编辑供应商",FontSize=20,FontWeight=FontWeights.Bold,Margin=new Thickness(0,0,0,10)});
+
+        Func<string,TextBlock> fieldLabel=t=>new TextBlock{Text=t,Foreground=new SolidColorBrush(Color.FromRgb(75,83,96)),FontSize=12,Margin=new Thickness(0,6,0,3)};
+
+        // Row 1: Preset template + Canonical Protocol
+        var presetGrid=new Grid();
+        presetGrid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1.2,GridUnitType.Star)});
+        presetGrid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(10)});
+        presetGrid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+
+        var presetStack=new StackPanel();
+        presetStack.Children.Add(fieldLabel("快速预设（本地优先）"));
+        var presetBox=new ComboBox{Padding=new Thickness(6,5,6,5)};
+        foreach(var p in Endpoint.Presets)presetBox.Items.Add(p.Name);
+        presetStack.Children.Add(presetBox);
+        Grid.SetColumn(presetStack,0);presetGrid.Children.Add(presetStack);
+
+        var protoStack=new StackPanel();
+        protoStack.Children.Add(fieldLabel("标准协议"));
+        var protoBox=new ComboBox{Padding=new Thickness(6,5,6,5)};
+        foreach(var k in Endpoint.CanonicalProtocols)protoBox.Items.Add(k);
+        protoStack.Children.Add(protoBox);
+        Grid.SetColumn(protoStack,2);presetGrid.Children.Add(protoStack);
+        left.Children.Add(presetGrid);
+
+        left.Children.Add(fieldLabel("API URL（支持局域网 HTTP、自定义端口与 ?query 参数）"));
+        var urlBox=new TextBox{Padding=new Thickness(6,5,6,5)};
+        left.Children.Add(urlBox);
+
+        left.Children.Add(fieldLabel("API Key（本地免鉴权服务可留空）"));
+        var keyBox=new PasswordBox{Padding=new Thickness(6,5,6,5)};
+        left.Children.Add(keyBox);
+
+        var modelHead=new DockPanel{Margin=new Thickness(0,6,0,3)};
+        var tipText=new TextBlock{Foreground=new SolidColorBrush(Color.FromRgb(105,112,125)),FontSize=11.5,HorizontalAlignment=HorizontalAlignment.Right};
+        DockPanel.SetDock(tipText,Dock.Right);
+        modelHead.Children.Add(tipText);
+        modelHead.Children.Add(new TextBlock{Text="首选模型 ID",Foreground=new SolidColorBrush(Color.FromRgb(75,83,96)),FontSize=12});
+        left.Children.Add(modelHead);
+
+        var modelRow=new DockPanel();
+        var scanBtn=DialogButton("获取模型");scanBtn.Padding=new Thickness(10,5,10,5);scanBtn.Margin=new Thickness(6,0,0,0);
+        var discoverBtn=DialogButton("本机扫描");discoverBtn.Padding=new Thickness(10,5,10,5);discoverBtn.Margin=new Thickness(6,0,0,0);
+        discoverBtn.ToolTip="并行扫描 Ollama(11434) / LM Studio(1234) / llama.cpp & Strata(8080) / vLLM(8000)";
+        var modelBox=new ComboBox{IsEditable=true,Padding=new Thickness(6,5,6,5)};
+        DockPanel.SetDock(discoverBtn,Dock.Right);
+        DockPanel.SetDock(scanBtn,Dock.Right);
+        modelRow.Children.Add(discoverBtn);modelRow.Children.Add(scanBtn);modelRow.Children.Add(modelBox);
+        left.Children.Add(modelRow);
+
+        // Advanced compatibility expander
+        var advPanel=new StackPanel{Margin=new Thickness(4,6,4,4)};
+        var allowHttpCheck=new CheckBox{Content="允许自定义非 HTTPS 地址（局域网/本机已默认允许）",Margin=new Thickness(0,2,0,6),FontSize=12};
+        var autoOllamaCheck=new CheckBox{Content="本机 Ollama 未启动时自动降权启动 ollama serve",Margin=new Thickness(0,0,0,8),FontSize=12};
+        advPanel.Children.Add(allowHttpCheck);
+        advPanel.Children.Add(autoOllamaCheck);
+
+        var proxyGrid=new Grid{Margin=new Thickness(0,0,0,6)};
+        proxyGrid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(130)});
+        proxyGrid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(8)});
+        proxyGrid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        var proxyModeBox=new ComboBox{Padding=new Thickness(5,4,5,4)};
+        proxyModeBox.Items.Add("跟随系统（私网直连）");
+        proxyModeBox.Items.Add("强制直连（无代理）");
+        proxyModeBox.Items.Add("自定义 HTTP 代理");
+        proxyModeBox.SelectedIndex=0;
+        var proxyUrlBox=new TextBox{Padding=new Thickness(6,4,6,4),IsEnabled=false,ToolTip="例如 http://127.0.0.1:7890"};
+        proxyModeBox.SelectionChanged+=delegate{proxyUrlBox.IsEnabled=proxyModeBox.SelectedIndex==2;};
+        Grid.SetColumn(proxyModeBox,0);proxyGrid.Children.Add(proxyModeBox);
+        Grid.SetColumn(proxyUrlBox,2);proxyGrid.Children.Add(proxyUrlBox);
+        advPanel.Children.Add(new TextBlock{Text="网络代理",Foreground=new SolidColorBrush(Color.FromRgb(75,83,96)),FontSize=12,Margin=new Thickness(0,0,0,3)});
+        advPanel.Children.Add(proxyGrid);
+
+        advPanel.Children.Add(new TextBlock{Text="自定义 HTTP Headers（每行 Name: Value，如 Azure 的 api-key: xxx）",Foreground=new SolidColorBrush(Color.FromRgb(75,83,96)),FontSize=12,Margin=new Thickness(0,2,0,3)});
+        var headersBox=new TextBox{AcceptsReturn=true,Height=58,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Padding=new Thickness(6,4,6,4),FontFamily=new FontFamily("Consolas"),FontSize=12};
+        advPanel.Children.Add(headersBox);
+
+        var expander=new Expander{
+            Header="高级兼容设置（代理 / 自定义 Header / 非 HTTPS / Ollama 自启）",
+            Content=advPanel,Margin=new Thickness(0,10,0,6),FontSize=12.5
+        };
+        left.Children.Add(expander);
+
+        var infoText=new TextBlock{
+            Text="支持直接保存配置；「测试连接」与「测试识图」按需手动触发（云端可能计费）。",
+            Foreground=new SolidColorBrush(Color.FromRgb(95,103,115)),TextWrapping=TextWrapping.Wrap,
+            FontSize=12,Margin=new Thickness(0,6,0,10),MinHeight=32
+        };
+        left.Children.Add(infoText);
+
+        // Decoupled action buttons: Test Vision | Test Chat | Save Directly
+        var btnBar=new Grid();
+        btnBar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        btnBar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(8)});
+        btnBar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        btnBar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(8)});
+        btnBar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1.25,GridUnitType.Star)});
+        var visionBtn=DialogButton("测试识图");
+        var testBtn=DialogButton("测试连接");
+        var saveBtn=DialogButton("保存配置",true);
+        Grid.SetColumn(visionBtn,0);btnBar.Children.Add(visionBtn);
+        Grid.SetColumn(testBtn,2);btnBar.Children.Add(testBtn);
+        Grid.SetColumn(saveBtn,4);btnBar.Children.Add(saveBtn);
+        left.Children.Add(btnBar);
+
+        var chooser=new ModelPicker(modelBox);
+        Grid.SetColumn(chooser,2);root.Children.Add(chooser);
+        win.Content=root;
+
+        bool applying=false;
+        int revision=0;
+        var stop=new CancellationTokenSource();
+        win.Closed+=delegate{stop.Cancel();};
+
+        Func<string> selectedProxyMode=()=>proxyModeBox.SelectedIndex==1?"direct":proxyModeBox.SelectedIndex==2?"custom":"";
+        Func<Endpoint> buildEndpoint=()=>new Endpoint{
+            Protocol=(protoBox.SelectedItem as string)??"OpenAI",
+            Url=(urlBox.Text??"").Trim(),
+            Key=(keyBox.Password??"").Trim(),
+            Model=(modelBox.Text??"").Trim(),
+            CustomHeaders=(headersBox.Text??"").Trim(),
+            ProxyMode=selectedProxyMode(),
+            ProxyUrl=(proxyUrlBox.Text??"").Trim(),
+            AllowHttp=allowHttpCheck.IsChecked==true,
+            AutoStartLocal=autoOllamaCheck.IsChecked==true
+        };
+
+        Action<string[]> fillModels=ids=>{
+            string prev=(modelBox.Text??"").Trim();
+            modelBox.Items.Clear();
+            foreach(var id in ids)modelBox.Items.Add(id);
+            modelBox.Text=prev.Length==0&&ids.Length>0?ids[0]:prev;
+            chooser.Fill(ids);
+            tipText.Text=ids.Length==0?"未发现模型，可手填":ids.Length+" 个模型";
+        };
+
+        Action<bool> setBusy=busy=>{
+            presetBox.IsEnabled=protoBox.IsEnabled=urlBox.IsEnabled=keyBox.IsEnabled=modelBox.IsEnabled=!busy;
+            scanBtn.IsEnabled=discoverBtn.IsEnabled=visionBtn.IsEnabled=testBtn.IsEnabled=saveBtn.IsEnabled=!busy;
+            chooser.IsEnabled=!busy;
+        };
+
+        Action runScan=async delegate{
+            int ticket=++revision;
+            scanBtn.IsEnabled=discoverBtn.IsEnabled=false;
+            tipText.Text="获取模型中…";
+            try{
+                var e=buildEndpoint();
+                CheckKey(old,e);
+                using(var cts=CancellationTokenSource.CreateLinkedTokenSource(stop.Token)){
+                    cts.CancelAfter(TimeSpan.FromSeconds(15));
+                    if(e.EffectiveProtocol=="Ollama"&&e.AutoStartLocal)await OllamaRuntime.Ensure(e.BaseAddress(),cts.Token);
+                    var ids=await e.ListModels(cts.Token);
+                    if(ticket==revision&&!stop.IsCancellationRequested)fillModels(ids);
+                }
+            }catch(Exception ex){
+                if(ticket==revision&&!stop.IsCancellationRequested)
+                    tipText.Text=ex is ApplicationException?ex.Message:"无法拉取列表，可直接手填模型 ID";
+            }finally{
+                if(ticket==revision&&!stop.IsCancellationRequested)scanBtn.IsEnabled=discoverBtn.IsEnabled=true;
+            }
+        };
+
+        Action runDiscover=async delegate{
+            int ticket=++revision;
+            scanBtn.IsEnabled=discoverBtn.IsEnabled=false;
+            tipText.Text="扫描本机推理引擎…";
+            try{
+                var found=await Endpoint.DiscoverLocalEngines(stop.Token);
+                if(ticket!=revision||stop.IsCancellationRequested)return;
+                if(found.Length==0){
+                    tipText.Text="未检测到本机运行中的引擎，可手动填地址或选云端";
+                    return;
+                }
+                var first=found[0];
+                applying=true;
+                try{
+                    protoBox.SelectedItem=first.Protocol;
+                    urlBox.Text=first.Url;
+                }finally{applying=false;}
+                fillModels(first.Models);
+                var names=new List<string>();
+                foreach(var d in found)names.Add(d.Name+"("+d.Models.Length+")");
+                tipText.Text="发现："+String.Join(" · ",names);
+            }catch{
+                if(ticket==revision&&!stop.IsCancellationRequested)tipText.Text="本机扫描未发现服务";
+            }finally{
+                if(ticket==revision&&!stop.IsCancellationRequested)scanBtn.IsEnabled=discoverBtn.IsEnabled=true;
+            }
+        };
+
+        presetBox.SelectionChanged+=delegate{
+            if(applying||presetBox.SelectedIndex<0)return;
+            var p=Endpoint.Presets[presetBox.SelectedIndex];
+            applying=true;
+            try{
+                protoBox.SelectedItem=p.Protocol;
+                urlBox.Text=p.DefaultUrl;
+                keyBox.Clear();modelBox.Text="";modelBox.Items.Clear();chooser.Reset();
+                infoText.Text=p.Hint+"（可直接保存或点「获取模型」/「测试连接」）";
+                tipText.Text="";
+            }finally{applying=false;}
+            if(p.IsLocal&&win.IsLoaded)runScan();
+        };
+
+        scanBtn.Click+=delegate{runScan();};
+        discoverBtn.Click+=delegate{runDiscover();};
+
+        Action<bool> runTest=async isVision=>{
+            try{
+                var e=buildEndpoint();
+                CheckKey(old,e);
+                e.Address();
+                Endpoint.ParseCustomHeaders(e.CustomHeaders);
+                setBusy(true);
+                infoText.Text=isVision?"正在测试识图能力…":"正在发送测试请求…";
+                using(var cts=CancellationTokenSource.CreateLinkedTokenSource(stop.Token)){
+                    cts.CancelAfter(TimeSpan.FromSeconds(60));
+                    if(isVision){
+                        bool ok=await TestVision(e,cts.Token);
+                        if(!stop.IsCancellationRequested)
+                            infoText.Text=ok?"识图测试通过 · 正确识别了随机数字":"模型未能正确读出测试图数字，请确认模型支持视觉输入。";
+                    }else{
+                        await e.Send("Reply OK.",new List<object>{new ChatMessage{role="user",content="ping"}},16,"off",delegate{},cts.Token);
+                        if(!stop.IsCancellationRequested)
+                            infoText.Text="连接测试通过（输入 "+e.Input+" / 输出 "+e.Output+" tokens）。点击「保存配置」生效。";
                     }
                 }
-            };
-            go.Click+=test;vision.Click+=test;
-            f.AcceptButton=go;
-            return f.ShowDialog()==DialogResult.OK;
-        }
+            }catch(Exception ex){
+                if(!stop.IsCancellationRequested)
+                    infoText.Text=ex is ApplicationException?ex.Message:"连接失败："+ex.Message;
+            }finally{
+                if(!stop.IsCancellationRequested)setBusy(false);
+            }
+        };
+        testBtn.Click+=delegate{runTest(false);};
+        visionBtn.Click+=delegate{runTest(true);};
+
+        saveBtn.Click+=delegate{
+            try{
+                var e=buildEndpoint();
+                CheckKey(old,e);
+                e.Address();
+                Endpoint.ParseCustomHeaders(e.CustomHeaders);
+                e.Models=chooser.Selected(e.Model);
+                e.Label=chooser.ProviderName;
+                StoreProfile(e,old);
+                win.DialogResult=true;
+            }catch(Exception ex){
+                infoText.Text=ex is ApplicationException?ex.Message:"保存失败："+ex.Message;
+            }
+        };
+
+        // Populate initial state
+        applying=true;
+        try{
+            if(old!=null){
+                protoBox.SelectedItem=old.EffectiveProtocol;
+                urlBox.Text=old.Url??"";
+                keyBox.Password=old.Key??"";
+                modelBox.Text=old.Preferred??old.Model??"";
+                headersBox.Text=old.CustomHeaders??"";
+                allowHttpCheck.IsChecked=old.AllowHttp;
+                autoOllamaCheck.IsChecked=old.AutoStartLocal;
+                proxyModeBox.SelectedIndex=old.ProxyMode=="direct"?1:old.ProxyMode=="custom"?2:0;
+                proxyUrlBox.Text=old.ProxyUrl??"";
+                if(!String.IsNullOrWhiteSpace(old.CustomHeaders)||!String.IsNullOrWhiteSpace(old.ProxyMode)||old.AllowHttp||old.AutoStartLocal)
+                    expander.IsExpanded=true;
+                chooser.Restore(old);
+            }else{
+                presetBox.SelectedIndex=0;
+                protoBox.SelectedItem=Endpoint.Presets[0].Protocol;
+                urlBox.Text=Endpoint.Presets[0].DefaultUrl;
+            }
+        }finally{applying=false;}
+
+        win.Loaded+=delegate{
+            if(old==null)runDiscover();
+            else if(old.LocalService)runScan();
+        };
+        return win.ShowDialog()==true;
     }
 }

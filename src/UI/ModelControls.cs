@@ -77,8 +77,8 @@ partial class WinHelper {
         var list=new StackPanel{Width=models&&Connection.Groups.Count>0?235:models?154:108};
         var heading=Label(models?"模型":"思考",11,"#626262",true);
         heading.Margin=new Thickness(5,3,0,7);list.Children.Add(heading);
-        bool remoteStyle=CustomModel&&Endpoint.Active!=null&&Endpoint.Active.Protocol!="Ollama";
-        bool deep=remoteStyle&&Endpoint.Active.Protocol=="DeepSeek";
+        bool remoteStyle=CustomModel&&Endpoint.Active!=null&&Endpoint.Active.EffectiveProtocol!="Ollama";
+        bool deep=remoteStyle&&Endpoint.Active.Url!=null&&Endpoint.Active.Url.IndexOf("deepseek",StringComparison.OrdinalIgnoreCase)>=0;
         string[] ids=models?new string[0]:deep?new[]{"off","low","high","max"}:remoteStyle?new[]{"off","low","medium","high"}:new[]{"off","on"};
         string[] names=models?new string[0]:deep?new[]{"关","低","高","最高"}:remoteStyle?new[]{"关","低","中","高"}:new[]{"关","开"};
         for(int i=0;i<ids.Length;i++){
@@ -131,10 +131,11 @@ partial class WinHelper {
         var w=new Window{Owner=panel,Topmost=true,ShowInTaskbar=false,WindowStyle=WindowStyle.None,
             ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Background=Brushes.Transparent,
             SizeToContent=SizeToContent.WidthAndHeight,FontFamily=panel.FontFamily,Content=content};
-        w.Left=Limit(pt.X/D,area.Left/D,area.Right/D-content.DesiredSize.Width);
-        double y=pt.Y/D+3;
-        if(y+content.DesiredSize.Height>area.Bottom/D)y=pt.Y/D-target.ActualHeight-3-content.DesiredSize.Height;
-        w.Top=Math.Max(area.Top/D,y);
+        double s=panel.WindowScale;
+        w.Left=Limit(pt.X/s,area.Left/s,area.Right/s-content.DesiredSize.Width);
+        double y=pt.Y/s+3;
+        if(y+content.DesiredSize.Height>area.Bottom/s)y=pt.Y/s-target.ActualHeight-3-content.DesiredSize.Height;
+        w.Top=Math.Max(area.Top/s,y);
         var limit=new PressLimit();
         w.PreviewKeyDown+=(o,e)=>{
             if(!limit.Accept((int)e.Key,true)){e.Handled=true;return;}
@@ -224,8 +225,7 @@ partial class WinHelper {
         capacity=CompactButton(windowK+"K",()=>OpenCapacity(capacity),false);
         capacity.ToolTip="对话上下文预算";
         level=CompactButton("思考"+EffortLabel,()=>OpenOptions(level,Options(false)),effort!="off");
-        if(CustomModel&&Endpoint.Active!=null&&(Endpoint.Active.Protocol=="Gemini"||Endpoint.Active.Protocol=="Anthropic"))level.Visibility=Visibility.Collapsed;
-        level.ToolTip="选择思考程度";
+        level.ToolTip="选择思考程度（支持全协议思考与内联 <think> 识别）";
         foreach(var b in new[]{provider,capacity,level})selectors.Children.Add(b);
         double pct=100.0*LastUsage/Capacity;
         var color=ColorOf(pct>=90?"#101010":pct>=75?"#282828":Accent);

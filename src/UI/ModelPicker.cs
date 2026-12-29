@@ -1,77 +1,108 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Linq;
-using System.Windows.Forms;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 
-sealed class ModelPicker:Panel {
+// Adaptive high-DPI WPF panel for selecting multiple models under a provider.
+sealed class ModelPicker : Border {
     readonly ComboBox primary;
-    readonly TextBox alias=new TextBox{Name="providerName",MaxLength=48};
-    readonly TextBox query=new TextBox{Name="modelSearch"};
-    readonly TextBox manual=new TextBox{Name="manualId"};
-    readonly CheckedListBox list=new CheckedListBox{Name="choices",CheckOnClick=true,IntegralHeight=false,BorderStyle=BorderStyle.FixedSingle,HorizontalScrollbar=true};
-    readonly Label count=new Label{TextAlign=ContentAlignment.MiddleRight};
+    readonly TextBox alias=new TextBox{MaxLength=48,Padding=new Thickness(6,4,6,4)};
+    readonly TextBox query=new TextBox{Padding=new Thickness(6,4,6,4)};
+    readonly TextBox manual=new TextBox{Padding=new Thickness(6,4,6,4)};
+    readonly ListBox list=new ListBox{BorderThickness=new Thickness(1),BorderBrush=new SolidColorBrush(Color.FromRgb(210,215,222)),Background=Brushes.White};
+    readonly TextBlock count=new TextBlock{Foreground=new SolidColorBrush(Color.FromRgb(95,103,115)),FontSize=12,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center};
     readonly List<string> catalog=new List<string>();
     readonly HashSet<string> chosen=new HashSet<string>(StringComparer.Ordinal);
     bool drawing;
-    public string ProviderName {get{return alias.Text.Trim();}}
-    T Put<T>(T c,int left,int top,int width,int height) where T:Control {
-        c.SetBounds(left,top,width,height);Controls.Add(c);return c;
-    }
-    void Caption(string text,int top){
-        Put(new Label{Text=text,ForeColor=Color.DimGray},16,top,205,23);
-    }
-    Button Small(string name,string text,int x,int y,int width,Action run){
-        var b=Put(new Button{Name=name,Text=text,FlatStyle=FlatStyle.Flat,BackColor=Color.White},x,y,width,31);
-        b.FlatAppearance.BorderSize=0;
-        b.Click+=delegate{run();};
+    public string ProviderName { get { return alias.Text.Trim(); } }
+
+    static Button FlatButton(string text,Action click){
+        var b=new Button{
+            Content=text,Padding=new Thickness(8,4,8,4),Cursor=Cursors.Hand,FontSize=12,
+            Background=Brushes.White,BorderBrush=new SolidColorBrush(Color.FromRgb(200,206,214)),BorderThickness=new Thickness(1)
+        };
+        b.Click+=delegate{click();};
         return b;
     }
+
     public ModelPicker(ComboBox model){
-        primary=model;Name="picker";BackColor=Color.FromArgb(246,247,249);
-        SetBounds(446,18,346,505);
-        Caption("供应商名称（可选）",9);
-        Put(alias,16,34,314,30);
-        Caption("搜索模型",76);
-        Put(count,180,73,150,24);
-        Put(query,16,101,314,30);
-        Small("all","全选",12,133,58,()=>Batch(true));
-        Small("none","取消全选",74,133,96,()=>Batch(false));
-        Small("preferred","设为首选",226,133,108,()=>{
-            string id=list.SelectedItem as string;
+        primary=model;
+        Background=new SolidColorBrush(Color.FromRgb(246,247,249));
+        BorderBrush=new SolidColorBrush(Color.FromRgb(225,229,235));
+        BorderThickness=new Thickness(1);
+        CornerRadius=new CornerRadius(10);
+        Padding=new Thickness(12);
+
+        var grid=new Grid();
+        grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+        grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+
+        var l1=new TextBlock{Text="供应商名称（可选）",Foreground=new SolidColorBrush(Color.FromRgb(95,103,115)),FontSize=12,Margin=new Thickness(0,0,0,4)};
+        Grid.SetRow(l1,0);grid.Children.Add(l1);
+        alias.Margin=new Thickness(0,0,0,10);
+        Grid.SetRow(alias,1);grid.Children.Add(alias);
+
+        var searchHead=new DockPanel{Margin=new Thickness(0,0,0,4)};
+        DockPanel.SetDock(count,Dock.Right);
+        searchHead.Children.Add(count);
+        searchHead.Children.Add(new TextBlock{Text="搜索并勾选模型",Foreground=new SolidColorBrush(Color.FromRgb(95,103,115)),FontSize=12});
+        Grid.SetRow(searchHead,2);grid.Children.Add(searchHead);
+
+        query.Margin=new Thickness(0,0,0,6);
+        Grid.SetRow(query,3);grid.Children.Add(query);
+
+        var actions=new WrapPanel{Margin=new Thickness(0,0,0,6)};
+        var allBtn=FlatButton("全选",()=>Batch(true));allBtn.Margin=new Thickness(0,0,6,0);
+        var noneBtn=FlatButton("取消全选",()=>Batch(false));noneBtn.Margin=new Thickness(0,0,6,0);
+        var prefBtn=FlatButton("设为首选",()=>{
+            var cb=list.SelectedItem as CheckBox;
+            string id=cb==null?null:cb.Tag as string;
             if(id!=null)Include(id,true);
         });
-        Put(list,16,167,314,247);
-        Caption("手动添加模型 ID",429);
-        Put(manual,16,455,240,29);
-        Small("add","添加",264,453,66,()=>Include(manual.Text.Trim(),false));
+        actions.Children.Add(allBtn);actions.Children.Add(noneBtn);actions.Children.Add(prefBtn);
+        Grid.SetRow(actions,4);grid.Children.Add(actions);
+
+        list.MinHeight=160;
+        list.Margin=new Thickness(0,0,0,10);
+        Grid.SetRow(list,5);grid.Children.Add(list);
+
+        var l2=new TextBlock{Text="手动添加模型 ID（支持 provider/model 格式）",Foreground=new SolidColorBrush(Color.FromRgb(95,103,115)),FontSize=12,Margin=new Thickness(0,0,0,4)};
+        Grid.SetRow(l2,6);grid.Children.Add(l2);
+
+        var manualRow=new DockPanel();
+        var addBtn=FlatButton("添加",()=>Include(manual.Text.Trim(),false));
+        addBtn.Margin=new Thickness(6,0,0,0);
+        DockPanel.SetDock(addBtn,Dock.Right);
+        manualRow.Children.Add(addBtn);
+        manualRow.Children.Add(manual);
+        Grid.SetRow(manualRow,7);grid.Children.Add(manualRow);
+
+        Child=grid;
+
         query.TextChanged+=delegate{Render();};
-        query.KeyDown+=(o,e)=>{if(e.KeyCode==Keys.Enter)e.SuppressKeyPress=true;};
-        manual.KeyDown+=(o,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;Include(manual.Text.Trim(),false);}};
-        list.ItemCheck+=(o,e)=>{
+        manual.KeyDown+=(o,e)=>{if(e.Key==Key.Enter){e.Handled=true;Include(manual.Text.Trim(),false);}};
+        primary.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,new TextChangedEventHandler((o,e)=>{
             if(drawing)return;
-            var id=(string)list.Items[e.Index];
-            if(e.NewValue==CheckState.Checked){
-                chosen.Add(id);
-                if(String.IsNullOrWhiteSpace(primary.Text))primary.Text=id;
-            }else{
-                chosen.Remove(id);
-                if(primary.Text==id)primary.Text=catalog.FirstOrDefault(chosen.Contains)??"";
-            }
-            Count();
-        };
-        primary.TextChanged+=delegate{
-            if(drawing)return;
-            string id=primary.Text.Trim();
-            if(catalog.Contains(id)&&chosen.Add(id)){
-                int i=list.Items.IndexOf(id);
-                if(i>=0){drawing=true;try{list.SetItemChecked(i,true);}finally{drawing=false;}}
-            }
-            Count();
-        };
-        Count();
+            string id=(primary.Text??"").Trim();
+            if(catalog.Contains(id)&&chosen.Add(id))Render();
+            else UpdateCount();
+        }));
+        UpdateCount();
     }
-    void Count(){count.Text="已选 "+(chosen.Count+(primary.Text.Trim()!=""&&!chosen.Contains(primary.Text.Trim())?1:0));}
+
+    void UpdateCount(){
+        string p=(primary.Text??"").Trim();
+        count.Text="已选 "+(chosen.Count+(p!=""&&!chosen.Contains(p)?1:0));
+    }
     public void Restore(Endpoint e){
         alias.Text=e.Label??"";
         foreach(var id in e.Models)chosen.Add(id);
@@ -82,26 +113,53 @@ sealed class ModelPicker:Panel {
     }
     public void ClearDiscovered(){catalog.RemoveAll(id=>!chosen.Contains(id));Render();}
     public void Fill(string[] ids){
-        string current=primary.Text.Trim();
+        string current=(primary.Text??"").Trim();
         if(current.Length>0)chosen.Add(current);
         var merged=catalog.Where(chosen.Contains).Concat(ids).Concat(chosen).Distinct(StringComparer.Ordinal).ToArray();
         catalog.Clear();catalog.AddRange(merged);
         drawing=true;
-        try{primary.Items.Clear();primary.Items.AddRange(merged);primary.Text=current;}finally{drawing=false;}
+        try{
+            primary.Items.Clear();
+            foreach(var m in merged)primary.Items.Add(m);
+            primary.Text=current;
+        }finally{drawing=false;}
         Render();
     }
     void Render(){
-        drawing=true;list.BeginUpdate();
+        drawing=true;
         try{
             list.Items.Clear();
             string term=query.Text.Trim();
-            foreach(var id in catalog)if(id.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
-                list.Items.Add(id,chosen.Contains(id));
-            Count();
-        }finally{list.EndUpdate();drawing=false;}
+            foreach(var id in catalog){
+                if(term.Length>0&&id.IndexOf(term,StringComparison.OrdinalIgnoreCase)<0)continue;
+                string modelId=id;
+                var cb=new CheckBox{
+                    Content=modelId,Tag=modelId,IsChecked=chosen.Contains(modelId),
+                    Margin=new Thickness(2,3,2,3),FontSize=12.5
+                };
+                cb.Checked+=delegate{
+                    if(drawing)return;
+                    chosen.Add(modelId);
+                    if(String.IsNullOrWhiteSpace(primary.Text))primary.Text=modelId;
+                    UpdateCount();
+                };
+                cb.Unchecked+=delegate{
+                    if(drawing)return;
+                    chosen.Remove(modelId);
+                    if(primary.Text==modelId)primary.Text=catalog.FirstOrDefault(chosen.Contains)??"";
+                    UpdateCount();
+                };
+                list.Items.Add(cb);
+            }
+            UpdateCount();
+        }finally{drawing=false;}
     }
     void Batch(bool check){
-        foreach(string id in list.Items)if(check)chosen.Add(id);else chosen.Remove(id);
+        foreach(CheckBox cb in list.Items){
+            string id=cb.Tag as string;
+            if(id==null)continue;
+            if(check)chosen.Add(id);else chosen.Remove(id);
+        }
         if(!chosen.Contains(primary.Text))primary.Text=catalog.FirstOrDefault(chosen.Contains)??"";
         Render();
     }
@@ -111,7 +169,7 @@ sealed class ModelPicker:Panel {
         chosen.Add(id);
         if(prefer||String.IsNullOrWhiteSpace(primary.Text))primary.Text=id;
         if(!prefer){manual.Clear();query.Clear();}
-        Render();list.SelectedItem=id;
+        Render();
     }
     public List<string> Selected(string id){
         return new[]{id}.Concat(catalog.Where(chosen.Contains)).Distinct(StringComparer.Ordinal).ToList();

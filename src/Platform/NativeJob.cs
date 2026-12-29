@@ -59,6 +59,62 @@ internal sealed class NativeJob : IDisposable {
             if(error!=0)throw new Win32Exception((int)error);
         }finally{LocalFree(sd);}
     }
+    // Block Low-Integrity sandboxed children from reading or DPAPI-decrypting sensitive data.
+    internal static void ProtectSensitiveDirectory(string dir){
+        IntPtr sd;
+        if(!ConvertStringSecurityDescriptorToSecurityDescriptor("S:(ML;OICI;NWNR;;;ME)",1,out sd,IntPtr.Zero))return;
+        try{
+            bool present,def;IntPtr acl;
+            if(GetSecurityDescriptorSacl(sd,out present,out acl,out def)&&present)
+                SetNamedSecurityInfo(dir,1,0x10,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,acl);
+        }finally{LocalFree(sd);}
+    }
+    [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr OpenProcess(uint access,bool inherit,uint pid);
+    [DllImport("advapi32.dll",SetLastError=true)] static extern bool OpenProcessToken(IntPtr process,uint access,out IntPtr token);
+    [DllImport("advapi32.dll",SetLastError=true)] static extern bool DuplicateTokenEx(IntPtr existing,uint access,IntPtr attr,int impLevel,int tokenType,out IntPtr dup);
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct SimpleStartup {
+        public int cb; public string reserved,desktop,title;
+        public int x,y,cx,cy,xChars,yChars,fill,flags;
+        public short show,cbRes2; public IntPtr lpRes2,stdIn,stdOut,stdErr;
+    }
+    [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool CreateProcessWithTokenW(IntPtr token,uint logonFlags,string appName,string cmdLine,uint flags,IntPtr env,string cwd,ref SimpleStartup si,out Proc pi);
+    // Launch a background helper (e.g. ollama serve) at Medium Integrity instead of inheriting Admin.
+    internal static bool LaunchMediumProcess(string exe,string args,string cwd,System.Collections.Generic.IDictionary<string,string> envSet,params string[] envRemove){
+        IntPtr shell=GetShellWindow();
+        if(shell==IntPtr.Zero)return false;
+        uint pid;GetWindowThreadProcessId(shell,out pid);
+        if(pid==0)return false;
+        IntPtr hProc=OpenProcess(0x0400,false,pid); // PROCESS_QUERY_INFORMATION
+        if(hProc==IntPtr.Zero)return false;
+        IntPtr hTok=IntPtr.Zero,hDup=IntPtr.Zero,envPtr=IntPtr.Zero;
+        try{
+            if(!OpenProcessToken(hProc,0x0002,out hTok))return false; // TOKEN_DUPLICATE
+            if(!DuplicateTokenEx(hTok,0x018B,IntPtr.Zero,2,1,out hDup))return false; // QUERY|ASSIGN_PRIMARY|DUPLICATE|ADJUST_DEFAULT|ADJUST_SESSIONID
+            var vars=new System.Collections.Generic.SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            foreach(System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+                vars[entry.Key.ToString()]=entry.Value==null?"":entry.Value.ToString();
+            if(envRemove!=null)foreach(var k in envRemove)vars.Remove(k);
+            if(envSet!=null)foreach(var kv in envSet)vars[kv.Key]=kv.Value;
+            var block=new StringBuilder();
+            foreach(var kv in vars)block.Append(kv.Key).Append('=').Append(kv.Value).Append('\0');
+            block.Append('\0');
+            envPtr=Marshal.StringToHGlobalUni(block.ToString());
+            var si=new SimpleStartup{cb=Marshal.SizeOf(typeof(SimpleStartup))};
+            Proc pi;
+            if(!CreateProcessWithTokenW(hDup,0,exe,"\""+exe+"\" "+args,0x08000400,envPtr,cwd,ref si,out pi))return false;
+            CloseHandle(pi.thread);CloseHandle(pi.process);
+            return true;
+        }finally{
+            if(envPtr!=IntPtr.Zero)Marshal.FreeHGlobal(envPtr);
+            if(hDup!=IntPtr.Zero)CloseHandle(hDup);
+            if(hTok!=IntPtr.Zero)CloseHandle(hTok);
+            CloseHandle(hProc);
+        }
+    }
     static IntPtr Sid(string s){
         var id=new SecurityIdentifier(s);
         byte[] b=new byte[id.BinaryLength];id.GetBinaryForm(b,0);

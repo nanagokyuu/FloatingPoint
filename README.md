@@ -1,44 +1,36 @@
-﻿# 浮点 · Windows 桌面助手
+﻿# 浮点 · FloatingPoint（独立高兼容版 v2.3.0）
 
-[下载 2.2.0 便携 ZIP](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.2.0/FloatingPoint-Desktop-2.2.0-win-x64.zip) · [校验值](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.2.0/SHA256SUMS.txt) · [交给外部 Agent 的安装说明](AGENTS.md)
+Windows x64 桌面悬浮 AI 助手，面向**本地推理优先**与**管理员特权窗口穿透场景**深度重构。支持无焦点/标准双输入模式、跨 UIPI 拖拽图片与文档、Per-Monitor V2 多屏适配、系统/麦克风双源录音与分段 API 转写、自定义全局快捷键、模拟打字以及默认关闭的低完整性代码验证沙箱。
 
-保留桌面浮点的普通 AI 聊天、图片问答、Markdown 和公式、样例验证、截图、系统录音、模拟打字和自定义快捷键。没有内置 Agent、转写引擎、模型权重或账号。
+## 核心特性
 
-## 第一次使用
+- **本地模型优先，通用 5 协议引擎**：
+  - 协议与预设模板彻底解耦：支持 `OpenAI Chat Completions`、`OpenAI Responses`、`Anthropic Messages`、`Gemini Native`、`Ollama Native`。
+  - 内置本地推理预设并支持本机自动扫描：`Ollama`（`11434`）、`LM Studio`（`1234`）、`llama.cpp`（`8080`）、`Strata`（`8080`，兼容 OpenAI 与 Anthropic `/v1/messages`）、`vLLM / SGLang`（`8000`）。
+  - 云端网关预设包含 `Vercel AI Gateway`（`https://ai-gateway.vercel.sh/v1`，完整支持 `provider/model` ID）、`OpenRouter`、`OpenAI`、`Anthropic`、`Gemini`、`DeepSeek`、`Azure OpenAI`（支持 `?api-version=` 与自定义 `api-key` Header）、`阿里云百炼`、`硅基流动`、`Groq` 与自定义网关。
+  - 支持局域网 HTTP 自动绕过系统代理、自定义 HTTP Headers、自定义代理、同源 307/308 重定向、全协议思考流 + 本地内联 `<think>` 自动分流、零投毒 400/422 参数降级，以及保存与测试解耦。
+- **管理员场景全套系统级兼容**：
+  - 保留 `requireAdministrator`，全局钩子打字与 `SendInput` 模拟输入均可穿透管理员窗口；同时提供**标准焦点输入模式**一键切换（原生兼容系统中文输入法与反作弊环境）。
+  - 原生 `RevokeDragDrop` + `ChangeWindowMessageFilterEx` + `WM_DROPFILES` 解决 UIPI 跨特权拖拽，可直接从普通资源管理器拖入图片和文档。
+  - 通过 Windows 计划任务（`Schedule.Service`，安装至 `Program Files` 并校验目录 ACL 与登录用户 SID）实现免 UAC 开机自启。
+  - 全物理像素 Per-Monitor V2 DPI 定位，消除异构双屏偏移。
+- **零外置依赖本地能力 & 性能瘦身**：
+  - `.docx` 与纯文本/代码 100% C# 原生解析（支持 Word 打开态并发读取，零 Python 依赖）；`.pdf` 可选走低完整性沙箱调用本机 Python/`pypdf`。
+  - WASAPI 系统声音 + 麦克风双源录音，自动支持 `WaveFormatExtensible` 软件重采样与磁盘流式写入；支持任意 OpenAI 兼容 `/v1/audio/transcriptions` 接口（超过 24 MB 自动分段上传）。
+  - WebView2 增量 `delta` 流式渲染、KaTeX `woff2-only` 瘦身（-1.09 MB）、懒建 WPF 回退树、历史加密索引 `index.bin` 与单条删除、敏感目录内核级 `NWNR` SACL 防低完整性进程读取 DPAPI 数据。
 
-1. 在 Windows x64 上完整解压 ZIP，保留 native 目录，退出旧版再打开浮点.exe。需 .NET Framework 4.8 和 WebView2。程序未签名，启动会请求管理员权限。只在可信环境中使用。程序可能在本机编译、运行模型生成的代码。
-2. 双击浮点，点输入框的「选择模型」。可以先用截图和录音，聊天前再配模型。
-3. 选实际使用的服务，核对地址，点「获取模型」。也可以手填 ID，搜索、多选，再选首选模型。点「测试并保存」。需要看图时再点「测试识图」。云端测试可能计费。
-4. 后续到右键浮点 → 其他 → 模型管理。可添加、编辑、删除供应商，设置默认模型。聊天框只显示已保存的模型。临时切换不改变下次启动默认值。
+## 安装与卸载
 
-| 使用场景 | 选择 | 地址与驻留 |
-| --- | --- | --- |
-| 本机 Ollama | Ollama | http://127.0.0.1:11434/api · 自启服务、按需加载，空闲 10 分钟卸载模型 |
-| 本机 LM Studio | LM Studio | http://127.0.0.1:1234/v1 · 开启服务器和 JIT，浮点请求 600 秒 TTL |
-| 其他本地服务 | 对应原生或兼容协议 | 由服务端配置启动、加载和卸载 |
-| 云端或网关 | 对应服务、Chat Completions、Responses、Anthropic 或 Gemini | 使用服务商提供的 HTTPS 基址和本人密钥，客户端不控制显存 |
+- **推荐安装包**（`FloatingPoint-Setup.exe`）：自动提权安装至 `%ProgramFiles%\FloatingPoint`，创建桌面与开始菜单快捷方式，并注册标准“应用和功能”卸载项（支持免 UAC 开机自启）。
+- **便携压缩包**（`FloatingPoint-win-x64.zip`）：完整解压后运行 `浮点.exe`。
+- **数据目录**：`%LOCALAPPDATA%\FloatingPoint`（右键浮点 → 其他 → 可一键导入旧版 `WinHelper` / `FloatingPoint.Public` 数据）。
 
-[本地详细参考](src/reference/LOCAL.md) · [云端详细参考](src/reference/CLOUD.md)
+## 构建与测试
 
-首次没有预选供应商或指定模型。配置参考中的参数只作示例。模型管理和编辑页均可点「复制本地参考」或「复制云端参考」，将不含个人信息的内置说明发给外部助手。
+在 Windows x64 安装 .NET Framework 4.8 与 PowerShell 7，运行：
 
-## 快捷键
+```powershell
+pwsh -File ./Package.ps1
+```
 
-右键 → 其他 → 快捷键可修改、禁用或恢复默认值。
-
-| 默认按键 | 功能 |
-| --- | --- |
-| Ctrl + Alt + Y | 聊天 |
-| Ctrl + Alt + J / K | 手动截图 / 居中框选 |
-| Ctrl + Alt + V | 录音控制条 |
-| Ctrl + Alt + P | 模拟打字 |
-
-## 数据与兼容
-
-桌面版设置、历史和录音位于 %LOCALAPPDATA%\WinHelper。已有的桌面版自定义连接继续可用。此前固定的 Qwen 和 Flash 入口已移除，按实际环境添加一次即可。旧预设会话可查看，重新选模型后再提问。2.0.0 安装版的数据目录独立，不会自动导入。请备份后升级。Windows 窗口捕获保护不能保证拦截所有录屏方式。
-
-密钥由当前 Windows 用户加密保存。开启本机 Ollama 思考时，本地加密日志可记录返回的思考片段。代码验证会使用本机 Java、Python、C、C++ 工具链，资源限制不能替代安全隔离，不要用不可信内容触发执行。
-
-## 构建
-
-在 Windows x64 用 PowerShell 7 运行 ./Package.ps1。前端已预构建，修改时在 src/web 执行 npm ci 及 node build.cjs。第三方声明见 src/lib、src/web/dist、src/native。
+产物输出在 `dist/` 目录（`FloatingPoint-Setup.exe`、`FloatingPoint-win-x64.zip`、`SHA256SUMS.txt`）。
