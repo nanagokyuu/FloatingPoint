@@ -11,6 +11,13 @@ using Map=System.Collections.Generic.Dictionary<string,object>;
 sealed partial class Endpoint {
     public string Protocol,Url,Key,Model;
     public bool TestCode;
+    internal bool CloudTag { get{return (Model??"").EndsWith(":cloud",StringComparison.OrdinalIgnoreCase)||(Model??"").EndsWith("-cloud",StringComparison.OrdinalIgnoreCase);} }
+    internal bool LocalService { get{return BaseAddress().IsLoopback&&!CloudTag;} }
+    internal void ApplyLifetime(Map body){
+        if(!LocalService)return;
+        if(Protocol=="Ollama")body["keep_alive"]=OllamaRuntime.KeepAlive;
+        if(Protocol=="LM Studio")body["ttl"]=600;
+    }
     public string ProviderId {get;set;}
     public List<string> Models {get;set;}
     public string Label {get;set;}
@@ -84,8 +91,8 @@ sealed partial class Endpoint {
         if(ant){body["system"]=system;body["max_tokens"]=Model.StartsWith("claude-3-",StringComparison.OrdinalIgnoreCase)?4096:8192;}
         if(oll&&BaseAddress().IsLoopback){
             await OllamaRuntime.Ensure(BaseAddress(),token);
-            body["keep_alive"]=OllamaRuntime.KeepAlive;
         }
+        ApplyLifetime(body);
         if(oll){body["options"]=new{num_ctx=k*1024};body["think"]=effort=="on";}
         if(Responses){
             body=new Map{{"model",Model},{"input",messages},{"instructions",system},{"stream",true},{"store",false}};
@@ -126,8 +133,8 @@ sealed partial class Endpoint {
                     int status=(int)res.StatusCode;
                     string rejected=null;
                     if(status==400||status==422){
-                        foreach(string field in new[]{"stream_options","response_format","generationConfig","format"})
-                            if(body.ContainsKey(field)&&(detail.IndexOf(field,StringComparison.OrdinalIgnoreCase)>=0||
+                        foreach(string field in new[]{"stream_options","response_format","generationConfig","format","ttl","think"})
+                            if(body.ContainsKey(field)&&(field!="think"||effort=="off")&&(detail.IndexOf(field,StringComparison.OrdinalIgnoreCase)>=0||
                                (field=="stream_options"&&detail.Contains("include_usage"))||
                                (field=="generationConfig"&&detail.Contains("responseMimeType")))){
                                 rejected=field;break;

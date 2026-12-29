@@ -22,6 +22,7 @@ static partial class Connection {
             f.ClientSize=new Size(680,443);f.AutoScroll=true;
             f.HandleCreated+=delegate{Privacy.Hide(f.Handle);};
             var title=new Label{Text="模型管理",Font=new Font(f.Font.FontFamily,23,FontStyle.Bold,GraphicsUnit.Pixel),AutoSize=true,Left=20,Top=16};
+            ReferenceButtons(f,202,16,292,37);
             var add=new Button{Name="add",Text="＋ 添加供应商",Left=508,Top=16,Width=150,Height=37,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(36,42,54),ForeColor=Color.White};
             var left=new ListBox{Name="providers",Left=22,Top=96,Width=242,Height=274,BorderStyle=BorderStyle.FixedSingle,IntegralHeight=false,HorizontalScrollbar=true};
             var right=new ListBox{Name="models",Left=280,Top=96,Width=378,Height=274,BorderStyle=BorderStyle.FixedSingle,IntegralHeight=false,HorizontalScrollbar=true};

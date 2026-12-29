@@ -26,12 +26,12 @@ sealed class LocalChat
         return String.IsNullOrWhiteSpace(key)?Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY"):key;
     }
     public const string Flash="deepseek-flash";
-    public static bool IsCloud(string id){return id==Flash||(Connection.IsCustom(id)&&Endpoint.Active!=null&&Endpoint.Active.Protocol!="Ollama");}
+    public static bool IsCloud(string id){return id==Flash||(Connection.IsCustom(id)&&Endpoint.Active!=null&&!Endpoint.Active.LocalService);}
     public static string ModelLabel(string id){return Connection.IsCustom(id)?Connection.ModelName(id):id==Flash?"Flash 4.1":"Qwen 9B";}
     public static string Level(string id,string effort){
         if(String.IsNullOrEmpty(effort)||effort=="off")return "off";
-        if(!IsCloud(id))return "on";
         if(Connection.IsCustom(id))return effort;
+        if(!IsCloud(id))return "on";
         return effort=="low"||effort=="max"?effort:"high";
     }
     static object ToCloud(object item,JavaScriptSerializer json){

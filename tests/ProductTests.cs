@@ -169,6 +169,19 @@ partial class WinHelper{
 
     }
     async Task ProviderChecks(){
+        string localRef=Connection.Reference(true),cloudRef=Connection.Reference(false);
+        Check(localRef.Contains("http://127.0.0.1:11434/api")&&localRef.Contains("keep_alive")&&localRef.Contains("10m")&&localRef.Contains("16384")&&!localRef.Contains("DEEPSEEK_API_KEY"),"local reference");
+        Check(cloudRef.Contains("https://api.deepseek.com/chat/completions")&&cloudRef.Contains("DEEPSEEK_API_KEY")&&cloudRef.Contains("deepseek-flash")&&!cloudRef.Contains("127.0.0.1"),"cloud reference");
+        foreach(var proto in new[]{"Ollama","LM Studio","OpenAI"}){
+            var endpoint=new Endpoint{Protocol=proto,Url="http://127.0.0.1:1234",Model="test"};
+            var payload=new Dictionary<string,object>();endpoint.ApplyLifetime(payload);
+            Check(endpoint.LocalService&&payload.ContainsKey("keep_alive")==(proto=="Ollama")&&payload.ContainsKey("ttl")==(proto=="LM Studio"),proto+" local lifecycle");
+            if(proto=="LM Studio")Check((int)payload["ttl"]==600,"LM Studio TTL in seconds");
+            endpoint.Url="https://example.org";payload.Clear();endpoint.ApplyLifetime(payload);
+            Check(!endpoint.LocalService&&payload.Count==0,proto+" remote untouched");
+            endpoint.Url="http://localhost:11434";endpoint.Model="sample:cloud";endpoint.ApplyLifetime(payload);
+            Check(!endpoint.LocalService&&payload.Count==0,"cloud alias");
+        }
         int starts=0;
         Func<CancellationToken,Task<bool>> check=t=>Task.FromResult(starts>0);
         Func<CancellationToken,Task> run=t=>{starts++;return Task.FromResult(0);};

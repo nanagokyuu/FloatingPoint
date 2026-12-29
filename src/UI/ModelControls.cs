@@ -76,8 +76,9 @@ partial class WinHelper {
         var list=new StackPanel{Width=models&&Connection.Groups.Count>0?235:models?154:108};
         var heading=Label(models?"模型":"思考",11,"#626262",true);
         heading.Margin=new Thickness(5,3,0,7);list.Children.Add(heading);
-        string[] ids=models?new[]{"qwen",LocalChat.Flash}:CustomModel&&IsCloud?new[]{"off","low","medium","high"}:IsCloud?new[]{"off","low","high","max"}:new[]{"off","on"};
-        string[] names=models?new[]{"Qwen 9B  ·  本地","Flash 4.1  ·  云端"}:CustomModel&&IsCloud?new[]{"关","低","中","高"}:IsCloud?new[]{"关闭","低","高","最高"}:new[]{"关闭","开启"};
+        bool remoteStyle=CustomModel&&Endpoint.Active!=null&&Endpoint.Active.Protocol!="Ollama";
+        string[] ids=models?new[]{"qwen",LocalChat.Flash}:remoteStyle?new[]{"off","low","medium","high"}:IsCloud?new[]{"off","low","high","max"}:new[]{"off","on"};
+        string[] names=models?new[]{"Qwen 9B  ·  本地","Flash 4.1  ·  云端"}:remoteStyle?new[]{"关","低","中","高"}:IsCloud?new[]{"关闭","低","高","最高"}:new[]{"关闭","开启"};
         for(int i=0;i<ids.Length;i++){
             string id=ids[i];bool active=id==(models?model:effort);
             var b=MenuChoice(names[i],()=>{

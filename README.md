@@ -1,8 +1,17 @@
-﻿# 浮点 · 桌面版 2.1.1
+﻿# 浮点 · 桌面版 2.1.2
 
-[下载 Windows x64 便携包](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.1.1/FloatingPoint-Desktop-2.1.1-win-x64.zip) · [校验值](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.1.1/SHA256SUMS.txt)
+[下载 Windows x64 便携包](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.1.2/FloatingPoint-Desktop-2.1.2-win-x64.zip) · [校验值](https://github.com/w2697134/FloatingPoint/releases/download/desktop-v2.1.2/SHA256SUMS.txt)
 
-基于实际使用的 Windows 桌面版源码构建。保留悬浮点、普通聊天、模型管理、截图、录音与回放、模拟打字、快捷键、公式与代码显示、代码样例验证。此版本不含内置 Agent、语音转写、模型权重、账号、密钥和个人记录。“复制给 Agent”仅复制供外部助手使用的配置说明。
+基于实际使用的 Windows 桌面版源码构建。保留悬浮点、普通聊天、模型管理、截图、录音与回放、模拟打字、快捷键、公式与代码显示、代码样例验证。此版本不含内置 Agent、语音转写、模型权重、账号、密钥和个人记录。配置参考按钮仅复制供外部助手使用的说明。
+
+## 给另一台电脑的 Agent
+
+右键浮点 → 其他 → 模型管理。无需先添加供应商，顶部直接点「复制本地参考」或「复制云端参考」，粘贴给接收电脑的 Agent。编辑供应商时也有这两个按钮。它们复制的是内置参考值，并不读取当前用户填写的密钥和私有地址。
+
+- [本地配置](src/reference/LOCAL.md) · 登录自启、Ollama、LM Studio、其他本地服务、冷启动和卸载验收。
+- [云端配置](src/reference/CLOUD.md) · DeepSeek 示例、其他协议、鉴权位置及测试方法。
+
+两份资料也放在 ZIP 的 reference 文件夹，未启动浮点时即可阅读。
 
 ## 本机 Ollama
 
